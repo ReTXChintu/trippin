@@ -60,6 +60,17 @@ Per-user OpenAI and Google Maps keys are stored encrypted on the User profile; t
 
 All three apps share one version, controlled from the root via [release-it](https://github.com/release-it/release-it) (`.release-it.json`). A release bump updates `apps/frontend/package.json`, `apps/backend/package.json`, `apps/mobile-app/package.json`, and `apps/mobile-app/pubspec.yaml` together, generates `CHANGELOG.md`, and creates a single commit + tag.
 
+## As a container
+
+`.github/workflows/image.yml` tests and builds one image for each `v*` tag (or by hand, for a commit) and keeps it at `ghcr.io/retxchintu/trippin`. It holds two parts, started with the same settings:
+
+| Part | Command | Port | Page to check |
+|------|---------|------|---------------|
+| API | the image's own | `PORT` | `/api/v1/health` |
+| Web server | `node scripts/serve-frontend.cjs` | `FRONTEND_PORT` | `/` |
+
+Set `BACKEND_INTERNAL_URL` (e.g. `https://127.0.0.1:50008`) so the web server can pass `/api` on. `VITE_API_BASE_URL` is baked in by the workflow. `/data/releases` holds `trippin.apk` and `trippin-apk.json`. Both parts pick up a renewed certificate by themselves.
+
 ## Deploying to a VPS
 
 Production runs two PM2 processes defined in `ecosystem.config.cjs`, both configured from the root `.env`:

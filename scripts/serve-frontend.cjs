@@ -14,6 +14,7 @@
  * Config from the environment (set by ecosystem.config.cjs from the root .env):
  *   FRONTEND_PORT   port to listen on (required)
  *   FRONTEND_DIST   folder to serve (default apps/frontend/dist)
+ *   RELEASES_DIR    folder with trippin.apk and trippin-apk.json (default: FRONTEND_DIST)
  *   SSL_CERT_PATH / SSL_KEY_PATH   serve HTTPS with this certificate (optional; plain HTTP without)
  *   BACKEND_INTERNAL_URL   where /api/* goes, e.g. https://127.0.0.1:50008 (optional; /api is 404 without)
  */
@@ -23,6 +24,9 @@ const https = require("node:https");
 const path = require("node:path");
 
 const ROOT = path.resolve(process.env.FRONTEND_DIST || path.join(__dirname, "..", "apps", "frontend", "dist"));
+/** The Android app is released on its own, so a container keeps it outside the image. */
+const RELEASES = path.resolve(process.env.RELEASES_DIR || ROOT);
+const RELEASE_FILES = new Set(["/trippin.apk", "/trippin-apk.json"]);
 const PORT = Number(process.env.FRONTEND_PORT);
 if (!Number.isInteger(PORT) || PORT <= 0) {
   console.error("FRONTEND_PORT is missing or invalid — set it in the root .env.");
@@ -149,6 +153,11 @@ function handler(req, res) {
   const filePath = path.join(ROOT, path.normalize(urlPath));
   if (!filePath.startsWith(ROOT + path.sep) && filePath !== ROOT) return send(res, 403, "Forbidden");
 
+  if (RELEASE_FILES.has(urlPath)) {
+    const release = path.join(RELEASES, urlPath);
+    return fs.existsSync(release) ? serveFile(req, res, release, urlPath) : send(res, 404, "Not found");
+  }
+
   const hasExt = path.extname(urlPath) !== "";
   if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) return serveFile(req, res, filePath, urlPath);
   if (hasExt) return send(res, 404, "Not found");
@@ -158,8 +167,25 @@ function handler(req, res) {
 const certPath = (process.env.SSL_CERT_PATH || "").trim();
 const keyPath = (process.env.SSL_KEY_PATH || "").trim();
 const tls = Boolean(certPath && keyPath);
-const server = tls
-  ? https.createServer({ cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) }, handler)
-  : http.createServer(handler);
+const readCertificate = () => ({ cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) });
+const server = tls ? https.createServer(readCertificate(), handler) : http.createServer(handler);
+if (tls) {
+  // A renewed certificate is picked up within half a day, without a restart.
+  setInterval(() => {
+    try {
+      server.setSecureContext(readCertificate());
+    } catch (err) {
+      console.error("Couldn't reload the certificate:", err.message);
+    }
+  }, 12 * 60 * 60_000).unref();
+}
+// As a container's first process, Node gets no default handling of these.
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, () => {
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(0), 10_000).unref();
+  });
+}
 
 server.listen(PORT, () => console.log(`Frontend: serving ${ROOT} on ${tls ? "https" : "http"}://0.0.0.0:${PORT}`));

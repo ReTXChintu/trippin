@@ -1,0 +1,13 @@
+*
+!package.json
+!package-lock.json
+!apps/backend
+!apps/frontend
+!scripts/serve-frontend.cjs
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.log
+apps/frontend/public/trippin.apk
+apps/frontend/public/trippin-apk.json
