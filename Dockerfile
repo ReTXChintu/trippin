@@ -17,12 +17,14 @@ ARG VITE_API_BASE_URL
 RUN test -n "$VITE_API_BASE_URL" && npm run build
 
 FROM base AS packages
-RUN npm ci --no-audit --no-fund --omit=dev --workspace apps/backend
+# npm puts a package here instead when another part wants a different version of it.
+RUN npm ci --no-audit --no-fund --omit=dev --workspace apps/backend && mkdir -p apps/backend/node_modules
 
 FROM node:24-bookworm-slim
 ENV NODE_ENV=production RELEASES_DIR=/data/releases
 WORKDIR /app
 COPY --from=packages /app/node_modules ./node_modules
+COPY --from=packages /app/apps/backend/node_modules ./apps/backend/node_modules
 COPY --from=build /app/apps/backend/dist ./apps/backend/dist
 COPY --from=build /app/apps/frontend/dist ./apps/frontend/dist
 COPY apps/backend/package.json ./apps/backend/
