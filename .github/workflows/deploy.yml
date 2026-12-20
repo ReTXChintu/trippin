@@ -1,11 +1,12 @@
-name: Release — Android app + deploy
+name: Release — Android app
 
 # Runs when a version tag is pushed — `npm run release:patch && git push --follow-tags` — or by hand
 # from the Actions tab with a tag:
 #   1. checks the web build and builds the signed Android APK,
 #   2. copies trippin.apk + trippin-apk.json (version info the app checks for updates) to the server's
-#      apps/frontend/public, so they're served at <website>/trippin.apk,
-#   3. SSHes in, checks out the release, installs, builds and reloads PM2 (scripts/deploy.sh).
+#      /opt/var/trippin-data/releases, so they're served at <website>/trippin.apk.
+# The website and API are a container: image.yml builds it for the same tag, and it is put live from the
+# pass-port admin panel.
 on:
   push:
     tags: ["v*"]
@@ -156,20 +157,18 @@ jobs:
           path: release/
           retention-days: 14
 
-  deploy:
-    name: Deploy to the server
+  publish:
+    name: Publish the Android app
     needs: [web, apk]
     runs-on: ubuntu-latest
     environment: production
-    env:
-      APP_DIR: ${{ vars.VPS_APP_DIR || secrets.VPS_APP_DIR || '/opt/var/trippin' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: android
           path: release
 
-      - name: Copy the APK to apps/frontend/public
+      - name: Copy it to the folder the website serves it from
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -178,41 +177,6 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
           source: release/trippin.apk,release/trippin-apk.json
-          target: ${{ env.APP_DIR }}/apps/frontend/public
+          target: /opt/var/trippin-data/releases
           strip_components: 1
           overwrite: true
-
-      - name: Update the code, build and reload PM2
-        uses: appleboy/ssh-action@v1.2.0
-        env:
-          DEPLOY_REF: ${{ env.REF }}
-          APP_DIR: ${{ env.APP_DIR }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          port: ${{ secrets.VPS_PORT || 22 }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
-          envs: DEPLOY_REF,APP_DIR
-          command_timeout: 20m
-          script: |
-            # A non-interactive SSH shell doesn't read ~/.bashrc, so nvm (and node, npm, pm2) isn't
-            # loaded. Load it before `set -e` — nvm's own scripts return non-zero in normal use.
-            export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-            if [ -s "$NVM_DIR/nvm.sh" ]; then
-              . "$NVM_DIR/nvm.sh"
-            else
-              echo "nvm not found at $NVM_DIR/nvm.sh — set NVM_DIR or install nvm" >&2
-              exit 1
-            fi
-            cd "$APP_DIR" || { echo "No checkout at $APP_DIR" >&2; exit 1; }
-            # The Node version the repo asks for (.nvmrc); installed the first time it's needed.
-            nvm install >/dev/null && nvm use || { echo "nvm couldn't switch to the version in .nvmrc" >&2; exit 1; }
-            set -e
-            echo "Using node $(node -v), npm $(npm -v) from $(command -v node)"
-            # The release's code: fetch and check out its tag (the APK above is git-ignored, so it stays).
-            git fetch --tags --force origin
-            git checkout --force --detach "$DEPLOY_REF"
-            # npm ci → npm run build (the frontend build copies public/trippin.apk into dist) → pm2 reload → health check
-            bash scripts/deploy.sh "$DEPLOY_REF"
-            ls -la apps/frontend/dist/trippin.apk apps/frontend/dist/trippin-apk.json

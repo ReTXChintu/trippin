@@ -71,7 +71,9 @@ All three apps share one version, controlled from the root via [release-it](http
 
 Set `BACKEND_INTERNAL_URL` (e.g. `https://127.0.0.1:50008`) so the web server can pass `/api` on. `VITE_API_BASE_URL` is baked in by the workflow. `/data/releases` holds `trippin.apk` and `trippin-apk.json`. Both parts pick up a renewed certificate by themselves.
 
-## Deploying to a VPS
+## Running it with PM2 instead
+
+The live site runs as the container above. This is the older way, for a server without Docker.
 
 Production runs two PM2 processes defined in `ecosystem.config.cjs`, both configured from the root `.env`:
 
@@ -89,11 +91,7 @@ Production must be HTTPS on a hostname (e.g. a duckdns subdomain) — the identi
 3. `cp .env.example .env` and fill it in, including `PORT` and `FRONTEND_PORT`.
 4. Run `bash scripts/deploy.sh <tag>` once, then `pm2 startup` so the processes come back after a reboot.
 
-**Releases** (`.github/workflows/deploy.yml`) run when a GitHub release is published (or by hand from the Actions tab with a tag). The workflow:
-
-1. checks the web build and builds the signed Android APK (version = the tag, build number = the run number),
-2. copies `trippin.apk` and `trippin-apk.json` (the version the app checks for updates) to `apps/frontend/public` on the server — both are git-ignored, so they survive the checkout and are served at `<website>/trippin.apk`,
-3. SSHes in, checks out the release tag and runs `scripts/deploy.sh <tag>`: `npm ci`, `npm run build` (which copies the APK into the frontend's `dist`), PM2 reload, health checks.
+**Releases:** a `v*` tag starts two workflows. `deploy.yml` checks the web build, builds the signed Android APK (version = the tag, build number = the run number) and copies `trippin.apk` and `trippin-apk.json` to `/opt/var/trippin-data/releases` on the server. `image.yml` builds the container. Then deploy the tag from the pass-port admin panel.
 
 The app shows its version in Settings and offers **Update** when a newer `trippin-apk.json` is on the server. Android asks once to allow installs from the browser.
 
