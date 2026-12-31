@@ -1,0 +1,68 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-31T07:43:47Z"
+ },
+ "title": "Trippin redesign",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone app",
+   "is_interactive": true,
+   "radius": 28
+  },
+  "Web.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Web app",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "PlanRules.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 1100,
+   "title": "How planning works",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Notifications.dc.html": {
+   "x": 3510,
+   "y": 0,
+   "w": 1200,
+   "h": 1524,
+   "title": "Notifications",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Brand.dc.html": {
+   "x": 4790,
+   "y": 0,
+   "w": 1440,
+   "h": 1200,
+   "title": "Brand, colours, logo",
+   "is_interactive": true,
+   "expand": "fill"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Web.dc.html",
+  "PlanRules.dc.html",
+  "Notifications.dc.html",
+  "Brand.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}
