@@ -1,5 +1,19 @@
 # Changelog
 
+# [0.3.0](https://github-personal/ReTXChintu/trippin/compare/v0.2.10...v0.3.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* the image holds the API's own packages too ([0a47102](https://github-personal/ReTXChintu/trippin/commit/0a4710202d793daf917dc7d2e2fe59e6e09c3b4d))
+
+
+### Features
+
+* a planner that makes sensible days, running late, the passport and notification voices ([420ac9e](https://github-personal/ReTXChintu/trippin/commit/420ac9e3353e7d77ea15d1a939b95109cd359c64))
+* build the API and web server as an image, and pick up renewed certificates ([f757f94](https://github-personal/ReTXChintu/trippin/commit/f757f94caee9f1b1d31e7a19840ccf5300478c4a))
+* Trippin's new look on the phone, the planned trip page and Today ([60116be](https://github-personal/ReTXChintu/trippin/commit/60116bedd7ed5939b34098b16f444b589270ed80))
+
 ## [0.2.10](https://github-personal/ReTXChintu/trippin/compare/v0.2.9...v0.2.10) (2026-10-22)
 
 
