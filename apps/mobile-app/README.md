@@ -20,6 +20,10 @@ safety info.
 - **Reminders** scheduled on the phone: "Leave in 10 min for …" and a morning plan.
 - **Auto-update** — on launch / resume / pull-to-refresh, saved trips that changed on the web are
   re-downloaded (only new map tiles are fetched).
+- **Home** — the next trip as a ticket with a countdown stone, what's worth doing about it (no stay
+  yet, warnings in the plan, things left on the list), the other trips and the past ones.
+- **Alerts** — who joined, commented or moved a trip (`GET /notifications`).
+- **Me** — the look, reminders, your own API keys, linked apps, what's stored on the phone, sign out.
 - **Sign in** with the shared account (Trippin, SpendLog and InFrame) through the identity server in
   the browser (`flutter_appauth`, PKCE); the app swaps the ID token for Trippin's own token at
   `POST /auth/oidc/mobile`. Sign-out also ends the identity server session.
@@ -40,12 +44,25 @@ flutter run
 | `OIDC_ISSUER` | The identity server, e.g. `https://id-x.duckdns.org:50011`. The app is its public client `trippin-mobile`; register the redirect URI `com.itineraryplanner.itinerary-planner:/oauth2redirect` (also used after sign-out). That's the applicationId with `_` → `-`, since `_` isn't allowed in a URI scheme. |
 | `MAP_TILE_URL` | OpenStreetMap by default. OSM's servers only allow light use — for many users, switch to a provider that permits offline saving (e.g. MapTiler `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=…`). |
 
+## Looks
+
+Three looks, picked in Me and kept on the phone: **Pop** (default), **Night** and **Clean**. Their
+colours are in `lib/core/theme.dart` and match `docs/redesign-2026-12/prototype/src/style.css`. Read
+them with `context.ds` (`context.ds.ink`, `context.ds.day(2)`) and headings with `context.head(20)`;
+don't write colours into screens. Shared widgets are in `lib/shared/`, all exported by
+`lib/shared/widgets.dart`.
+
+The logo is a highway milestone, drawn in `lib/shared/milestone.dart`. The app icon files come from
+`python tool/make_icons.py`; Android's adaptive icon, splash and notification icon are vectors in
+`android/app/src/main/res/drawable`.
+
 ## Build & check
 
 ```bash
 flutter analyze
-flutter test                          # unit tests (geo maths)
+flutter test                          # unit and widget tests
 flutter test test/screens_test.dart   # renders every screen with a real trip → build/screens/*.png
+flutter test tool/look_shots_test.dart  # the new screens in all three looks → build/look/*.png
 npm run build:apk                     # release APK → dist/trippin.apk
 ```
 

@@ -1,295 +1,202 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/app_state.dart';
 import '../../data/models.dart';
+import '../../data/plan_service.dart';
 import '../../shared/widgets.dart';
-import 'connected_apps.dart';
-import 'today_card.dart';
+import 'kit/place_kit.dart';
+import 'more_sheet.dart';
+import 'plan/plan_hands.dart';
+import 'plan/plan_tab.dart';
+import 'tabs/booked_tab.dart';
+import 'tabs/crew_tab.dart';
+import 'tabs/pack_tab.dart';
+import 'tabs/places_tab.dart';
 
-class TripScreen extends ConsumerWidget {
-  const TripScreen({super.key, required this.tripId});
+/// The trip page's tabs, in the bar's order.
+enum TripTab {
+  plan('Plan', TIcons.route),
+  places('Places', TIcons.pin),
+  booked('Booked', TIcons.ticket),
+  crew('Crew', TIcons.crew),
+  pack('Pack', TIcons.bag);
+
+  const TripTab(this.label, this.icon);
+  final String label;
+  final TIconData icon;
+
+  static TripTab of(String? name) => values.where((t) => t.name == name).firstOrNull ?? plan;
+}
+
+/// One trip: its plan, its places, what's booked, who's coming and what to pack.
+class TripScreen extends ConsumerStatefulWidget {
+  const TripScreen({super.key, required this.tripId, this.tab = TripTab.plan, this.day});
   final String tripId;
 
-  Future<void> _save(BuildContext context, WidgetRef ref) async {
+  /// What to open first (from a link or a notification).
+  final TripTab tab;
+  final int? day;
+
+  @override
+  ConsumerState<TripScreen> createState() => _TripScreenState();
+}
+
+class _TripScreenState extends ConsumerState<TripScreen> {
+  late var _tab = widget.tab;
+  late var _day = widget.day;
+
+  @override
+  void initState() {
+    super.initState();
+    // The phone's copy is on screen at once; a newer one replaces it when there is one.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh(quiet: true));
+  }
+
+  @override
+  void didUpdateWidget(TripScreen old) {
+    super.didUpdateWidget(old);
+    if (old.tab != widget.tab || old.day != widget.day || old.tripId != widget.tripId) {
+      _tab = widget.tab;
+      _day = widget.day;
+    }
+  }
+
+  Future<void> _refresh({bool quiet = false}) async {
     try {
-      await ref.read(tripServiceProvider).save(tripId);
-      if (context.mounted) toast(context, 'Saved — this trip now works with no signal');
+      await ref.read(bundleProvider(widget.tripId).future);
+      await ref.read(planServiceProvider).refresh(widget.tripId);
     } catch (e) {
-      if (context.mounted) toast(context, e.toString());
+      if (!quiet && mounted) showToast(context, '$e');
     }
   }
 
-  Future<void> _remove(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Remove from this phone?'),
-        content: const Text('The trip stays in your account. You won’t be able to open it offline until you save it again.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(style: dsDangerFilled(c), onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await ref.read(tripServiceProvider).remove(tripId);
-      if (context.mounted) toast(context, 'Removed from this phone');
+  Future<void> _save() async {
+    try {
+      await ref.read(tripServiceProvider).save(widget.tripId);
+      if (mounted) showToast(context, 'Saved. This trip now works with no signal');
+    } catch (e) {
+      if (mounted) showToast(context, '$e');
     }
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(bundleProvider(tripId));
-    final saved = ref.watch(savedTripsProvider).where((t) => t.summary.id == tripId).firstOrNull;
-    final busy = ref.watch(saveProgressProvider)[tripId];
+  void _open(TripTab tab, {int? day}) => setState(() {
+        _tab = tab;
+        _day = day;
+      });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(async.valueOrNull?.title ?? 'Trip'),
-        actions: [
-          IconButton(
-            tooltip: 'Safety & emergency',
-            icon: const Icon(Icons.health_and_safety_outlined),
-            onPressed: async.hasValue ? () => context.push('/trip/$tripId/safety') : null,
+  void _leave() => context.canPop() ? context.pop() : context.go('/');
+
+  @override
+  Widget build(BuildContext context) {
+    final now = ref.watch(bundleProvider(widget.tripId));
+    final trip = now.valueOrNull;
+    final inside = _tab != TripTab.plan || _day != null;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle(context.ds),
+      // Back goes out the way you came in: the day, then the whole plan, then the trip.
+      child: PopScope(
+        canPop: !inside && context.canPop(),
+        onPopInvokedWithResult: (popped, _) {
+          if (popped) return;
+          inside ? _open(TripTab.plan) : _leave();
+        },
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: trip == null
+                ? Column(children: [
+                    _Header(title: 'Trip', onBack: _leave),
+                    Expanded(
+                      child: now.hasError
+                          ? Center(
+                              child: SingleChildScrollView(
+                                child: EmptyState(
+                                  mark: TIcons.wifioff,
+                                  title: 'Can’t open this trip',
+                                  text: '${now.error}\n\nTrips you save open with no signal.',
+                                  action: TButton('Try again', onTap: () => ref.invalidate(bundleProvider(widget.tripId))),
+                                ),
+                              ),
+                            )
+                          : const Center(child: CircularProgressIndicator()),
+                    ),
+                  ])
+                : _page(trip),
           ),
-          if (saved != null)
-            PopupMenuButton<String>(
-              onSelected: (v) => v == 'update' ? _save(context, ref) : _remove(context, ref),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'update', child: Text('Update now')),
-                PopupMenuItem(value: 'remove', child: Text('Remove from this phone')),
-              ],
-            ),
+          bottomNavigationBar: trip == null
+              ? null
+              : BottomBar(
+                  index: _tab.index,
+                  tabs: [for (final t in TripTab.values) BottomTab(t.label, t.icon)],
+                  // Plan again, while on a day, goes back to the whole trip.
+                  onTap: (i) => _open(TripTab.values[i]),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _page(TripBundle trip) {
+    final edits = trip.roleOf(ref.watch(sessionProvider).user?['id'] as String?) != 'viewer';
+    final people = trip.people.length;
+    final undo = trip.undoLabel;
+    final busy = ref.watch(planBusyProvider).contains(trip.id);
+    return Column(children: [
+      _Header(
+        title: trip.title,
+        subtitle: [spanWords(trip.startDate, trip.endDate), if (people > 1) '${countWord(people)} of you'].join(', '),
+        onBack: _leave,
+        actions: [
+          if (undo != null && edits && _tab == TripTab.plan) Entrance(child: TIconButton(TIcons.undo, label: 'Undo: $undo', fg: context.ds.link, onTap: busy ? null : PlanHands(context, trip.id).undo)),
+          TIconButton(TIcons.more, label: 'Share and trip options', onTap: () => showMoreSheet(context, tripId: trip.id, canEdit: edits, onSave: _save, onCrew: () => _open(TripTab.crew))),
         ],
       ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => EmptyState(
-          icon: Icons.cloud_off_outlined,
-          title: 'Can’t open this trip',
-          text: '$e\n\nTrips you save open with no signal.',
-          action: OutlinedButton(onPressed: () => ref.invalidate(bundleProvider(tripId)), child: const Text('Try again')),
-        ),
-        data: (trip) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text('${trip.city} · ${dateRange(trip.startDate, trip.endDate)}',
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: context.ds.tx2, fontFeatures: Ds.tabular)),
+      Expanded(
+        child: switch (_tab) {
+          TripTab.plan => PlanTab(
+              trip: trip,
+              day: _day,
+              canEdit: edits,
+              onDay: (d) => setState(() => _day = d),
+              onPlaces: () => _open(TripTab.places),
+              onBooked: () => _open(TripTab.booked),
+              onSave: _save,
+              onRefresh: _refresh,
             ),
-            const SizedBox(height: 12),
-            if (busy != null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(Ds.s16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(busy.label, style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(value: busy.value),
-                  ]),
-                ),
-              )
-            else if (saved == null)
-              Notice(
-                text: 'Not saved on this phone yet. Save it to open the plan, maps and directions with no signal.',
-                icon: Icons.download_for_offline_outlined,
-                action: TextButton(onPressed: () => _save(context, ref), child: const Text('Save')),
-              )
-            else
-              Notice(
-                text: 'Saved ${ago(saved.savedAt)}${saved.mapsSaved ? ' with maps' : ''} · works offline',
-                icon: Icons.offline_pin_outlined,
-                tone: 'success',
-              ),
-            const SizedBox(height: 12),
-            TodayCard(tripId: tripId),
-            if (trip.days.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 24),
-                child: EmptyState(icon: Icons.event_note_outlined, title: 'No plan yet', text: 'Make the day-by-day plan on the Trippin website, then update here.'),
-              ),
-            if (trip.days.isNotEmpty) const SectionTitle('Days'),
-            for (final day in trip.days) ...[_DayTile(trip: trip, day: day), const SizedBox(height: 8)],
-            ConnectedAppsSection(tripId: tripId),
-            _Stays(trip: trip),
-            if (trip.bookings.isNotEmpty) ...[
-              const SectionTitle('Bookings'),
-              for (final b in trip.bookings) ...[_BookingTile(b), const SizedBox(height: 8)],
-            ],
-            if (trip.checklist.isNotEmpty) ...[
-              const SectionTitle('Checklist'),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(children: [
-                  for (final (i, c) in trip.checklist.indexed) ...[
-                    if (i > 0) const Divider(),
-                    ListTile(
-                      dense: true,
-                      minTileHeight: 48,
-                      leading: Icon(c.done ? Icons.check_box : Icons.check_box_outline_blank, color: c.done ? context.ds.ac : context.ds.ln2),
-                      title: Text(c.text,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: c.done ? context.ds.tx3 : context.ds.tx,
-                            decoration: c.done ? TextDecoration.lineThrough : null,
-                          )),
-                    ),
-                  ],
-                ]),
-              ),
-            ],
-          ],
-        ),
+          TripTab.places => PlacesTab(trip: trip, canEdit: edits),
+          TripTab.booked => BookedTab(trip: trip, canEdit: edits),
+          TripTab.crew => CrewTab(trip: trip, canEdit: edits),
+          TripTab.pack => PackTab(trip: trip, canEdit: edits),
+        },
       ),
-    );
-  }
-}
-
-class _DayTile extends StatelessWidget {
-  const _DayTile({required this.trip, required this.day});
-  final TripBundle trip;
-  final Day day;
-
-  @override
-  Widget build(BuildContext context) {
-    final where = trip.dayTripName(day);
-    final weather = trip.weather[day.date];
-    final visits = day.visits;
-    final done = visits.where((v) => v.done).length;
-    final isToday = day.date == todayYmd();
-    final c = context.ds;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      // Today is "now": the selected-item treatment (accent tint + accent hairline).
-      color: isToday ? c.acSoft : null,
-      shape: isToday ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rXl), side: BorderSide(color: c.acLine)) : null,
-      child: InkWell(
-        onTap: () => context.push('/trip/${trip.id}/day/${day.number}'),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          child: Row(children: [
-            DayNumberTile(day.number),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: Text(shortDate(day.date), style: Theme.of(context).textTheme.titleSmall)),
-                  // A badge on a tinted row sits on the surface, in the row's strong colour.
-                  if (isToday) ...[const SizedBox(width: 8), Pill('Today', bg: c.sf, fg: c.ac)],
-                ]),
-                const SizedBox(height: 2),
-                Text(
-                  [
-                    where != null ? 'Day trip to $where' : (day.transferLabel ?? day.legName ?? trip.city),
-                    if (visits.isNotEmpty) '${visits.length} place${visits.length == 1 ? '' : 's'}',
-                    if (done > 0) '$done done',
-                  ].join(' · '),
-                  style: TextStyle(color: c.tx3, fontSize: 13, height: 18 / 13, fontFeatures: Ds.tabular),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ]),
-            ),
-            if (weather != null)
-              Column(children: [
-                Text(weather.icon, style: const TextStyle(fontSize: 20)),
-                Text('${weather.max}°', style: TextStyle(color: c.tx2, fontSize: 12, fontWeight: FontWeight.w600, fontFeatures: Ds.tabular)),
-              ]),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right, size: 20, color: c.tx3),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _Stays extends StatelessWidget {
-  const _Stays({required this.trip});
-  final TripBundle trip;
-
-  @override
-  Widget build(BuildContext context) {
-    final stays = [for (final l in trip.legs) ...l.stays];
-    if (stays.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SectionTitle('Where you stay'),
-      for (final s in stays) ...[
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(Ds.s16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const DsIconTile(Icons.hotel_outlined),
-                const SizedBox(width: 12),
-                Expanded(child: Text(s.name, style: Theme.of(context).textTheme.titleSmall)),
-              ]),
-              if (s.address != null) ...[
-                const SizedBox(height: 8),
-                SelectableText(s.address!, style: TextStyle(color: context.ds.tx2, fontSize: 13, height: 18 / 13)),
-              ],
-              if (s.checkInDate != null || s.confirmation != null) ...[
-                const SizedBox(height: 10),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  if (s.checkInDate != null) Pill('${shortDate(s.checkInDate!)} → ${s.checkOutDate != null ? shortDate(s.checkOutDate!) : ''}'),
-                  if (s.confirmation != null) Pill('Booking ${s.confirmation}', icon: Icons.confirmation_number_outlined),
-                ]),
-              ],
-              if (s.point != null) ...[
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/trip/${trip.id}/navigate?lat=${s.point!.latitude}&lng=${s.point!.longitude}&name=${Uri.encodeComponent(s.name)}'),
-                      icon: const Icon(Icons.explore_outlined, size: 18),
-                      label: const Text('Take me back'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: 'Show to a driver',
-                    onPressed: () => context.push('/driver', extra: (name: s.name, address: s.address ?? '')),
-                    icon: const Icon(Icons.local_taxi_outlined),
-                  ),
-                ]),
-              ],
-            ]),
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
     ]);
   }
 }
 
-class _BookingTile extends StatelessWidget {
-  const _BookingTile(this.b);
-  final Booking b;
-
-  IconData get _icon => switch (b.type) {
-        'flight' => Icons.flight_outlined,
-        'train' => Icons.train_outlined,
-        'bus' => Icons.directions_bus_outlined,
-        'hotel' => Icons.hotel_outlined,
-        'car' => Icons.directions_car_outlined,
-        _ => Icons.confirmation_number_outlined,
-      };
+class _Header extends StatelessWidget {
+  const _Header({required this.title, this.subtitle, required this.onBack, this.actions = const []});
+  final String title;
+  final String? subtitle;
+  final VoidCallback onBack;
+  final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Card(
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-          leading: DsIconTile(_icon, tone: DsTone.neutral),
-          title: Text(b.title, style: Theme.of(context).textTheme.titleSmall),
-          subtitle: Text(style: const TextStyle(fontFeatures: Ds.tabular), [
-            if (b.startDate != null) '${shortDate(b.startDate!)}${b.startTime != null ? ' ${b.startTime}' : ''}',
-            if (b.fromPlace != null || b.toPlace != null) '${b.fromPlace ?? ''} → ${b.toPlace ?? ''}',
-            if (b.provider != null) b.provider!,
-            if (b.confirmation != null) 'Ref ${b.confirmation}',
-          ].join(' · ')),
-        ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 8, 4),
+        child: Row(children: [
+          TIconButton(TIcons.back, label: 'All trips', onTap: onBack),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Semantics(header: true, child: Text(title, maxLines: MediaQuery.textScalerOf(context).scale(1) > 1.2 ? 2 : 1, overflow: TextOverflow.ellipsis, style: context.head(19))),
+              if (subtitle != null) Text(subtitle!, maxLines: MediaQuery.textScalerOf(context).scale(1) > 1.2 ? 2 : 1, overflow: TextOverflow.ellipsis, style: context.sub.copyWith(fontSize: 12)),
+            ]),
+          ),
+          ...actions,
+        ]),
       );
 }

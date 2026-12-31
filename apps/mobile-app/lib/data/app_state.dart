@@ -9,6 +9,7 @@ import 'models.dart';
 import 'offline_store.dart';
 import 'reminders.dart';
 import 'tile_service.dart';
+import 'voices.dart';
 import '../core/push_service.dart';
 
 final storeProvider = Provider((_) => OfflineStore());
@@ -41,6 +42,7 @@ class Session {
   bool get signedIn => user != null;
   String get name => user?['name'] as String? ?? '';
   String get email => user?['email'] as String? ?? '';
+  String? get avatar => user?['avatar'] as String?;
 }
 
 class SessionNotifier extends StateNotifier<Session> {
@@ -60,13 +62,26 @@ class SessionNotifier extends StateNotifier<Session> {
       final profile = await ref.read(apiProvider).get('/profile');
       final p = (profile['profile'] as Map?)?.cast<String, dynamic>();
       if (p != null) {
-        final fresh = {'id': p['id'], 'name': p['name'], 'email': p['email']};
+        final fresh = {'id': p['id'], 'name': p['name'], 'email': p['email'], 'avatar': p['avatar']};
         await store.setCachedUser(fresh);
+        await _adoptVoice(p);
         state = Session(user: fresh, loading: false);
       }
     } on ApiException catch (e) {
       if (e.unauthorized) markSignedOut();
     }
+  }
+
+  /// The voice and the crew switch as set on another phone, unless a change here is still to be sent.
+  Future<void> _adoptVoice(Json profile) async {
+    final prefs = profile['preferences'];
+    final store = ref.read(storeProvider);
+    final mine = await store.settings();
+    if (prefs is! Map || !mine.synced) return;
+    final voice = prefs['voice'] == null ? mine.voice : TrippinVoice.of(prefs['voice']), crew = prefs['crewPush'] is bool ? prefs['crewPush'] as bool : mine.crew;
+    if (voice == mine.voice && crew == mine.crew) return;
+    await store.setSettings(mine.copyWith(voice: voice, crew: crew));
+    ref.invalidate(settingsProvider);
   }
 
   /// Signs in on the identity server's page (in the browser), then trades its ID token for
@@ -104,6 +119,10 @@ class SessionNotifier extends StateNotifier<Session> {
     await ref.read(remindersProvider).cancelAll();
     await ref.read(tilesProvider).clear().catchError((_) {});
     await ref.read(storeProvider).clearAll();
+    // Forget what was read from those files too, or the next person to sign in would see it.
+    ref.invalidate(savedTripsProvider);
+    ref.invalidate(heldBundlesProvider);
+    ref.invalidate(settingsProvider);
     state = const Session(loading: false);
   }
 }
@@ -120,7 +139,10 @@ class SavedTripsNotifier extends StateNotifier<List<SavedTrip>> {
     reload();
   }
   final Ref ref;
-  Future<void> reload() async => state = await ref.read(storeProvider).savedTrips();
+  Future<void> reload() async {
+    final trips = await ref.read(storeProvider).savedTrips();
+    if (mounted) state = trips;
+  }
 }
 
 final savedTripsProvider = StateNotifierProvider<SavedTripsNotifier, List<SavedTrip>>((ref) => SavedTripsNotifier(ref));
@@ -149,11 +171,17 @@ final tripListProvider = FutureProvider.autoDispose<TripList>((ref) async {
 /// One trip: the saved copy when there is one (works offline), else live from the server.
 final bundleProvider = FutureProvider.autoDispose.family<TripBundle, String>((ref, id) async {
   ref.watch(savedTripsProvider); // reload after saves / refreshes
+  final held = ref.watch(heldBundlesProvider.select((m) => m[id])); // after changes made here
   final saved = await ref.read(storeProvider).readBundle(id);
   if (saved != null) return TripBundle.fromJson(saved);
+  if (held != null) return TripBundle.fromJson(held);
   final live = await ref.read(apiProvider).get('/trips/$id/offline-bundle');
   return TripBundle.fromJson(live);
 });
+
+/// Trips that aren't saved on the phone, as they are after a change made on it. Forgotten when the
+/// app closes.
+final heldBundlesProvider = StateProvider<Map<String, Json>>((_) => const {});
 
 /// Progress of "Save for offline" per trip: null = idle, 0–1 = working.
 final saveProgressProvider = StateProvider<Map<String, ({String label, double? value})>>((_) => const {});
@@ -205,10 +233,34 @@ class TripService {
     await rescheduleReminders();
   }
 
+  /// Keeps the notification settings, plans the reminders again, and tells the server what it needs
+  /// to know for the news it sends.
+  Future<void> setSettings(AppSettings next) async {
+    final before = await _store.settings();
+    final tell = !before.synced || before.voice != next.voice || before.crew != next.crew;
+    await _store.setSettings(next.copyWith(synced: !tell));
+    ref.invalidate(settingsProvider);
+    await rescheduleReminders();
+    if (tell) await _sendSettings();
+  }
+
+  Future<void> _sendSettings() async {
+    final s = await _store.settings();
+    if (s.synced) return;
+    try {
+      await _api.put('/profile/notifications', body: {'voice': s.voice.name, 'crewPush': s.crew});
+      final now = await _store.settings();
+      if (now.voice == s.voice && now.crew == s.crew) await _store.setSettings(now.copyWith(synced: true));
+    } on ApiException {
+      // Offline: sync tries again.
+    }
+  }
+
   /// Sends offline taps, then refreshes any saved trip that changed on the web. Quiet on failure.
   Future<void> sync() async {
     if (ref.read(sessionProvider).needsSignIn) return;
     try {
+      await _sendSettings();
       await flushPending();
       final pending = await _store.pending();
       var changed = false;

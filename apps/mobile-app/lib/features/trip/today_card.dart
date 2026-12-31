@@ -4,85 +4,52 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../data/app_state.dart';
-import '../../data/models.dart';
 import '../../shared/widgets.dart';
+import '../today/day_now.dart';
+import '../today/today_screen.dart' show hereProvider;
+import 'plan/timeline.dart';
 
-/// The stop to head to now: the first one not done or skipped that you haven't left yet.
-Stop? nextStop(Day day, {bool isToday = true}) {
-  final now = isToday ? TimeOfDay.now() : null;
-  final nowMin = now == null ? -1 : now.hour * 60 + now.minute;
-  for (final s in day.stops) {
-    if (s.done || s.skipped || s.point == null || s.kind == StopKind.transfer) continue;
-    final leave = minutesOf(s.departure) ?? 0;
-    if (leave >= nowMin) return s;
-  }
-  for (final s in day.stops.reversed) {
-    if (s.kind == StopKind.ret && s.point != null) return s;
-  }
-  return null;
-}
-
-/// "Today on your trip" — shown on the trips list and the trip page while the trip is on.
+/// "Today", on Home and the trip page while the trip is on: what's next, and the way into the day.
 class TodayCard extends ConsumerWidget {
-  const TodayCard({super.key, required this.tripId});
+  const TodayCard({super.key, required this.tripId, this.below = 0});
   final String tripId;
+
+  /// Space under the card, only when there is one.
+  final double below;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bundle = ref.watch(bundleProvider(tripId)).valueOrNull;
-    final day = bundle?.dayOn(todayYmd());
-    if (bundle == null || day == null) return const SizedBox.shrink();
-    final next = nextStop(day);
-    final where = bundle.dayTripName(day);
-    final done = day.visits.where((s) => s.done).length;
+    final trip = ref.watch(bundleProvider(tripId)).valueOrNull;
+    final day = trip?.dayOn(todayYmd());
+    if (trip == null || day == null || day.stops.isEmpty) return const SizedBox.shrink();
     final c = context.ds;
-    final tt = Theme.of(context).textTheme;
-
+    final line = timelineOf(day, review: trip.review.days[day.number], sunset: trip.weather[day.date]?.sunset);
+    final at = clockNow();
+    final now = dayNow(line, at.hour * 60 + at.minute, here: ref.watch(hereProvider)[tripId], say: clock);
+    final b = now.block;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => context.push('/trip/$tripId/day/${day.number}'),
-          child: Padding(
-            padding: const EdgeInsets.all(Ds.s16),
+      padding: EdgeInsets.only(bottom: below),
+      child: TCard(
+        onTap: () => context.push('/trip/$tripId/today'),
+        child: Row(children: [
+          Container(
+            width: 50,
+            height: 50,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.day(day.number), borderRadius: BorderRadius.circular(16)),
+            child: TIcon(b == null ? TIcons.moon : (now.phase == NowPhase.here ? TIcons.pin : TIcons.nav), size: 24, color: c.onDay),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                DayNumberTile(day.number, size: 24),
-                const SizedBox(width: 8),
-                Pill('Today · Day ${day.number}', tone: DsTone.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(where != null ? 'Day trip to $where' : (day.legName ?? bundle.city),
-                      style: TextStyle(color: c.tx2, fontSize: 13, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
-                ),
-                Text('$done/${day.visits.length}', style: TextStyle(color: c.tx3, fontSize: 13, fontWeight: FontWeight.w600, fontFeatures: Ds.tabular)),
-              ]),
-              const SizedBox(height: 12),
-              if (next == null)
-                Text('All done for today 🎉', style: tt.titleMedium)
-              else ...[
-                Text('Next', style: tt.labelMedium),
-                const SizedBox(height: 2),
-                Text(next.title, style: tt.titleLarge),
-                Text('${next.arrival} – ${next.departure}${next.hoursToday != null ? ' · open ${next.hoursToday}' : ''}',
-                    style: TextStyle(color: c.tx3, fontSize: 13, height: 18 / 13, fontFeatures: Ds.tabular)),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => context.push('/trip/$tripId/navigate?day=${day.number}&stop=${next.id}'),
-                      icon: const Icon(Icons.explore_outlined),
-                      label: const Text('Take me there'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton(onPressed: () => context.push('/trip/$tripId/day/${day.number}'), child: const Text('Day plan')),
-                ]),
-              ],
+              Text(b == null ? 'Today' : now.lead, style: TextStyle(fontFamily: Ds.sans, fontSize: 12.5, height: 1.35, fontWeight: FontWeight.w700, color: c.sunInk, fontFeatures: Ds.tabular)),
+              Text(b == null ? 'That’s the day' : shortName(placeName(b.stop)), maxLines: 2, overflow: TextOverflow.ellipsis, style: context.head(17)),
+              Text(now.after.isEmpty ? 'Day ${day.number} of ${trip.days.length}' : 'Then ${shortName(placeName(now.after.first.stop))}, ${clock(now.after.first.arrive)}', style: context.sub),
             ]),
           ),
-        ),
+          const SizedBox(width: 8),
+          TIcon(TIcons.next, size: 20, color: c.ink),
+        ]),
       ),
     );
   }

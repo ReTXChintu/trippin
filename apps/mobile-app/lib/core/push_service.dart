@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/alerts.dart';
 import '../data/app_state.dart';
 import '../router.dart';
 
@@ -95,6 +96,7 @@ class PushService {
   }
 
   void _showWhileOpen(RemoteMessage message) {
+    unawaited(ref.read(alertsProvider.notifier).refresh());
     final title = message.notification?.title;
     if (title == null) return;
     final link = pushLink(message.data);

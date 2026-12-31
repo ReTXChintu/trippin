@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -52,7 +54,23 @@ class ApiClient {
   final TokenStorage tokens;
   late final Dio dio;
 
-  Future<Map<String, dynamic>> request(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
+  Future<Map<String, dynamic>> request(String method, String path, {Object? body, Map<String, dynamic>? query}) async =>
+      (await _send(method, path, body: body, query: query)).data;
+
+  /// Like [post], with what the server says about it ("Best order found: 24 min less driving.").
+  Future<({Map<String, dynamic> data, String? message})> postFull(String path, {Object? body}) => _send('POST', path, body: body);
+
+  /// A file, such as a place's photo; null when the server has none to give.
+  Future<Uint8List?> bytes(String path, {Map<String, dynamic>? query}) async {
+    try {
+      final res = await dio.get<List<int>>(path, queryParameters: query, options: Options(responseType: ResponseType.bytes));
+      return res.statusCode == 200 && res.data != null && res.data!.isNotEmpty ? Uint8List.fromList(res.data!) : null;
+    } on DioException {
+      return null;
+    }
+  }
+
+  Future<({Map<String, dynamic> data, String? message})> _send(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
     Response<dynamic> res;
     try {
       res = await dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method));
@@ -70,11 +88,12 @@ class ApiClient {
       throw ApiException(data['error']?.toString() ?? 'Something went wrong (${res.statusCode}).');
     }
     final payload = data['data'];
-    return payload is Map ? payload.cast<String, dynamic>() : <String, dynamic>{};
+    return (data: payload is Map ? payload.cast<String, dynamic>() : <String, dynamic>{}, message: data['message']?.toString());
   }
 
   Future<Map<String, dynamic>> get(String path, {Map<String, dynamic>? query}) => request('GET', path, query: query);
   Future<Map<String, dynamic>> post(String path, {Object? body}) => request('POST', path, body: body);
+  Future<Map<String, dynamic>> put(String path, {Object? body}) => request('PUT', path, body: body);
   Future<Map<String, dynamic>> patch(String path, {Object? body}) => request('PATCH', path, body: body);
   Future<Map<String, dynamic>> delete(String path, {Object? body}) => request('DELETE', path, body: body);
 }

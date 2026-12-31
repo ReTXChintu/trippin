@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_lagoon">#12B5A0</color>
+    <!-- The page colour of the Pop look (Night's in values-night). -->
+    <color name="splash_background">#F1FAF6</color>
+</resources>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/identity.dart';
@@ -40,58 +41,62 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final again = session.needsSignIn;
     final c = context.ds;
     final tt = Theme.of(context).textTheme;
-    return Scaffold(
-      appBar: again ? AppBar(title: const Text('Sign in again')) : null,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: Ds.pagePadPhone, vertical: 24),
-            // The auth card is one of the few capped widths in the system (440).
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // The status bar sits on the picture; coming back to sign in, on the page.
+      value: overlayStyle(again ? c : DsColors.night),
+      child: Scaffold(
+        appBar: again ? AppBar(title: const Text('Sign in again')) : null,
+        body: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  const BrandMark(),
-                  const SizedBox(width: 10),
-                  Text('Trippin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.18, color: c.tx)),
-                ]),
-                const SizedBox(height: 24),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(Ds.s20),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Text(again ? 'Your sign-in expired' : 'Your trips, even offline', style: tt.headlineSmall),
-                      const SizedBox(height: 8),
-                      Text(
-                        again
-                            ? 'Your saved trips still work. Sign in to sync changes and save new trips.'
-                            : 'Plan on the Trippin website. This app carries your saved plans, maps and directions — no signal needed.',
-                        style: tt.bodyLarge?.copyWith(color: c.tx2),
-                      ),
-                      if (again && session.email.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text('Signed in as ${session.email}', style: tt.bodySmall?.copyWith(color: c.tx3)),
-                      ],
-                      if (_error != null) ...[
-                        const SizedBox(height: 20),
-                        Notice(text: _error!, icon: Icons.error_outline, tone: 'danger'),
-                      ],
-                      const SizedBox(height: 20),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                        onPressed: _busy ? null : _signIn,
-                        icon: _busy
-                            ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: c.tx3))
-                            : const Icon(Icons.login, size: 18),
-                        label: const Text('Sign in'),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'One account for Trippin, SpendLog and InFrame. New here? Signing in creates your account.',
-                        style: TextStyle(color: c.tx3, fontSize: 12, height: 17 / 12),
-                      ),
-                    ]),
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                if (!again)
+                  SizedBox(
+                    height: (box.maxHeight * .46).clamp(200, 460),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(Ds.r3xl)),
+                      child: Stack(fit: StackFit.expand, children: [
+                        const TripScene(seed: 'trippin'),
+                        Align(alignment: const Alignment(0, .35), child: Bob(child: MilestoneMark(height: (box.maxHeight * .16).clamp(84, 140), onPhoto: true))),
+                      ]),
+                    ),
                   ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16, 24, 16, 26 + MediaQuery.paddingOf(context).bottom),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (!again) Text('Trippin', style: context.head(20, color: c.link)),
+                    Semantics(header: true, child: Text(again ? 'Your sign-in ran out' : 'Your trips, even with no signal', style: context.head(27))),
+                    const SizedBox(height: 6),
+                    Text(
+                      again
+                          ? 'Your saved trips still work. Sign in to sync changes and save new trips.'
+                          : 'Your plans, maps and directions come with you, wherever the network doesn’t.',
+                      style: tt.bodyLarge?.copyWith(color: c.sub),
+                    ),
+                    if (again && session.email.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('Signed in as ${session.email}', style: context.sub),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Notice(text: _error!, icon: Icons.error_outline, tone: 'danger'),
+                    ],
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                      onPressed: _busy ? null : _signIn,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (_busy) ...[
+                          SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: c.sub, backgroundColor: Colors.transparent)),
+                          const SizedBox(width: 10),
+                        ],
+                        const Text('Sign in'),
+                      ]),
+                    ),
+                    const SizedBox(height: 14),
+                    Text('One account for Trippin, SpendLog and InFrame. New here? Signing in makes your account.', style: context.sub),
+                  ]),
                 ),
               ]),
             ),

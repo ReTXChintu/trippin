@@ -9,7 +9,7 @@ import '../../data/models.dart';
 import '../../shared/widgets.dart';
 import '../navigate/location.dart';
 
-/// Emergency numbers, where you're staying, and the nearest hospitals, police and pharmacies —
+/// Emergency numbers, where you're staying, and the nearest hospitals, police and pharmacies,
 /// all saved with the trip, so it works with no signal.
 class SafetyScreen extends ConsumerWidget {
   const SafetyScreen({super.key, required this.tripId});
@@ -20,6 +20,7 @@ class SafetyScreen extends ConsumerWidget {
     final trip = ref.watch(bundleProvider(tripId)).valueOrNull;
     final fix = ref.watch(locationProvider).valueOrNull;
     if (trip == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final c = context.ds;
 
     List<SafetyPlace> nearest(String kind) {
       final list = trip.safety.where((s) => s.kind == kind).toList();
@@ -29,105 +30,94 @@ class SafetyScreen extends ConsumerWidget {
       return list.where((s) => seen.add(s.name)).take(5).toList();
     }
 
-    final stays = [for (final l in trip.legs) ...l.stays];
+    void take(double lat, double lng, String name) => context.push('/trip/$tripId/navigate?lat=$lat&lng=$lng&name=${Uri.encodeComponent(name)}');
 
-    Widget placeTile(SafetyPlace s, IconData icon, DsTone tone) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-            leading: DsIconTile(icon, tone: tone),
-            title: Text(s.name, style: Theme.of(context).textTheme.titleSmall),
-            subtitle: Text(fix != null ? '${formatDistance(distanceM(fix.point, s.point))} from you' : 'Near ${s.near}',
-                style: const TextStyle(fontFeatures: Ds.tabular)),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (s.phone != null) IconButton(tooltip: 'Call', icon: const Icon(Icons.call_outlined), onPressed: () => callNumber(context, s.phone!)),
-              IconButton(
-                tooltip: 'Take me there',
-                icon: const Icon(Icons.explore_outlined),
-                onPressed: () => context.push('/trip/$tripId/navigate?lat=${s.point.latitude}&lng=${s.point.longitude}&name=${Uri.encodeComponent(s.name)}'),
+    Widget part(String title, List<Widget> rows, {String? subtitle}) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(title, size: 19, subtitle: subtitle),
+          const SizedBox(height: 8),
+          TCardList(children: rows),
+        ]);
+
+    Widget places(String title, String kind, Color bg, Color fg) => part(title, [
+          for (final s in nearest(kind))
+            TRow(
+              title: s.name,
+              subtitle: fix != null ? '${formatDistance(distanceM(fix.point, s.point))} from you' : 'Near ${s.near}',
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (s.phone != null) TIconButton(TIcons.phone, label: 'Call ${s.name}', bg: bg, fg: fg, onTap: () => callNumber(context, s.phone!)),
+                const SizedBox(width: 6),
+                TIconButton(TIcons.nav, label: 'Take me to ${s.name}', bg: c.soft, fg: c.link, onTap: () => take(s.point.latitude, s.point.longitude, s.name)),
+              ]),
+            ),
+        ]);
+
+    final stays = [for (final l in trip.legs) ...l.stays];
+    final left = <Widget>[
+      TCard(
+        color: c.badSoft,
+        borderColor: Colors.transparent,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('In an emergency', style: context.head(20).copyWith(color: c.bad)),
+          const SizedBox(height: 10),
+          for (final (i, e) in trip.emergency.indexed) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Semantics(
+              button: true,
+              label: 'Call ${e.label}, ${e.number}',
+              excludeSemantics: true,
+              child: Pressable(
+                onTap: () => callNumber(context, e.number),
+                radius: 16,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 56),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16)),
+                  child: Row(children: [
+                    TIcon(TIcons.phone, size: 22, color: c.bad),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                        Text(e.label, style: context.strong),
+                        Text(e.number, style: context.head(22).copyWith(color: c.bad, fontFeatures: Ds.tabular)),
+                      ]),
+                    ),
+                  ]),
+                ),
               ),
-            ]),
-          ),
-        ),
-        );
+            ),
+          ],
+        ]),
+      ),
+      if (stays.isNotEmpty)
+        part('Where you’re staying', [
+          for (final s in stays)
+            TRow(
+              title: s.name,
+              subtitle: s.address,
+              icon: TIcons.bed,
+              trailing: s.point == null ? null : TIconButton(TIcons.nav, label: 'Take me back to ${s.name}', bg: c.soft, fg: c.link, onTap: () => take(s.point!.latitude, s.point!.longitude, s.name)),
+            ),
+        ]),
+    ];
+    final right = <Widget>[
+      if (trip.safety.isEmpty) const Notice(text: 'No hospitals or police were found when this trip was saved. Open the trip again while you’re online to look once more.', tone: 'warn'),
+      if (nearest('hospital').isNotEmpty) places('Hospitals', 'hospital', c.badSoft, c.bad),
+      if (nearest('police').isNotEmpty) places('Police', 'police', c.soft, c.link),
+      if (nearest('pharmacy').isNotEmpty) places('Pharmacies', 'pharmacy', c.goodSoft, c.good),
+    ];
+    Widget column(List<Widget> children) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final (i, w) in children.indexed) Padding(padding: const EdgeInsets.only(bottom: 18), child: Entrance(index: i, child: w))]);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Safety & help')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Notice(text: 'Saved with the trip — works with no signal. Calls need mobile coverage, not data.', icon: Icons.offline_pin_outlined, tone: 'neutral'),
-          ),
-          const SectionTitle('Emergency numbers'),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(children: [
-              for (final (i, e) in trip.emergency.indexed) ...[
-                if (i > 0) const Divider(),
-                ListTile(
-                  contentPadding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
-                  leading: const DsIconTile(Icons.emergency_outlined, tone: DsTone.crit),
-                  title: Text(e.label),
-                  trailing: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: context.ds.critSoft,
-                      foregroundColor: context.ds.crit,
-                      minimumSize: const Size(64, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      textStyle: const TextStyle(fontFamily: Ds.sans, fontSize: 14, fontWeight: FontWeight.w600, fontFeatures: Ds.tabular),
-                    ),
-                    onPressed: () => callNumber(context, e.number),
-                    icon: const Icon(Icons.call, size: 18),
-                    label: Text(e.number),
-                  ),
-                ),
-              ],
-            ]),
-          ),
-          if (stays.isNotEmpty) ...[
-            const SectionTitle('Where you’re staying'),
-            for (final s in stays)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Card(
-                child: ListTile(
-                  contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-                  leading: const DsIconTile(Icons.hotel_outlined),
-                  title: Text(s.name, style: Theme.of(context).textTheme.titleSmall),
-                  subtitle: s.address != null ? Text(s.address!) : null,
-                  trailing: s.point == null
-                      ? null
-                      : IconButton(
-                          tooltip: 'Take me back',
-                          icon: const Icon(Icons.explore_outlined),
-                          onPressed: () => context.push('/trip/$tripId/navigate?lat=${s.point!.latitude}&lng=${s.point!.longitude}&name=${Uri.encodeComponent(s.name)}'),
-                        ),
-                ),
-              ),
-              ),
-          ],
-          if (trip.safety.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 16),
-              child: Notice(text: 'No hospitals or police were found when this trip was saved. Update the trip while online to try again.', tone: 'warn'),
-            ),
-          if (nearest('hospital').isNotEmpty) ...[
-            const SectionTitle('Hospitals'),
-            for (final s in nearest('hospital')) placeTile(s, Icons.local_hospital_outlined, DsTone.crit),
-          ],
-          if (nearest('police').isNotEmpty) ...[
-            const SectionTitle('Police'),
-            for (final s in nearest('police')) placeTile(s, Icons.local_police_outlined, DsTone.accent),
-          ],
-          if (nearest('pharmacy').isNotEmpty) ...[
-            const SectionTitle('Pharmacies'),
-            for (final s in nearest('pharmacy')) placeTile(s, Icons.medication_outlined, DsTone.good),
-          ],
-        ],
-      ),
+      appBar: AppBar(title: const Text('Get help')),
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 12 + MediaQuery.paddingOf(context).bottom), children: [
+        Text('Saved with the trip, so this page works with no signal. Calls still need a mobile network.', style: context.sub),
+        const SizedBox(height: 14),
+        if (MediaQuery.sizeOf(context).width >= 720)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: column(left)), const SizedBox(width: 20), Expanded(child: column(right))])
+        else
+          column([...left, ...right]),
+      ]),
     );
   }
 }

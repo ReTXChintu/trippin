@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'voices.dart';
 
 /// A trip saved on the phone.
 class SavedTrip {
@@ -46,17 +48,37 @@ class PendingStatus {
 }
 
 class AppSettings {
-  AppSettings({this.reminders = true, this.leadMinutes = 10, this.morningBrief = true});
+  AppSettings({this.reminders = true, this.leadMinutes = 10, this.morningBrief = true, this.sunset = true, this.extras = true, this.crew = true, this.voice = TrippinVoice.mix, this.synced = true});
   factory AppSettings.fromJson(Json j) => AppSettings(
         reminders: j['reminders'] != false,
         leadMinutes: (j['leadMinutes'] as num?)?.toInt() ?? 10,
         morningBrief: j['morningBrief'] != false,
+        sunset: j['sunset'] != false,
+        extras: j['extras'] != false,
+        crew: j['crew'] != false,
+        voice: TrippinVoice.of(j['voice']),
+        synced: j['synced'] != false,
       );
-  final bool reminders, morningBrief;
+  final bool reminders, morningBrief, sunset, extras;
+
+  /// News from the crew on this account's phones, and how it talks. The server sends those, so it
+  /// keeps these two as well; [synced] is false while it hasn't heard about a change.
+  final bool crew;
+  final TrippinVoice voice;
+  final bool synced;
   final int leadMinutes;
-  AppSettings copyWith({bool? reminders, int? leadMinutes, bool? morningBrief}) =>
-      AppSettings(reminders: reminders ?? this.reminders, leadMinutes: leadMinutes ?? this.leadMinutes, morningBrief: morningBrief ?? this.morningBrief);
-  Json toJson() => {'reminders': reminders, 'leadMinutes': leadMinutes, 'morningBrief': morningBrief};
+  bool get any => reminders || morningBrief || sunset || extras;
+  AppSettings copyWith({bool? reminders, int? leadMinutes, bool? morningBrief, bool? sunset, bool? extras, bool? crew, TrippinVoice? voice, bool? synced}) => AppSettings(
+        reminders: reminders ?? this.reminders,
+        leadMinutes: leadMinutes ?? this.leadMinutes,
+        morningBrief: morningBrief ?? this.morningBrief,
+        sunset: sunset ?? this.sunset,
+        extras: extras ?? this.extras,
+        crew: crew ?? this.crew,
+        voice: voice ?? this.voice,
+        synced: synced ?? this.synced,
+      );
+  Json toJson() => {'reminders': reminders, 'leadMinutes': leadMinutes, 'morningBrief': morningBrief, 'sunset': sunset, 'extras': extras, 'crew': crew, 'voice': voice.name, 'synced': synced};
 }
 
 /// Plain JSON files in the app's documents folder — small, rarely written, and readable with no signal.
@@ -168,6 +190,26 @@ class OfflineStore {
     await (await _file('trips/$tripId.json')).writeAsString(jsonEncode(bundle), flush: true);
   }
 
+  // ---- photos of places, kept so a saved trip still has its pictures with no signal ----
+  Future<File> _photo(String name) async {
+    final dir = Directory('${(await _root()).path}/photos');
+    await dir.create(recursive: true);
+    // FNV-1a: a short file name that is the same every time (String.hashCode needn't be).
+    var a = 0x811c9dc5, b = 0x01000193;
+    for (final unit in name.codeUnits) {
+      a = ((a ^ unit) * 0x01000193) & 0xffffffff;
+      b = ((b ^ unit) * 0x01000193 + 7) & 0xffffffff;
+    }
+    return File('${dir.path}/${a.toRadixString(16)}${b.toRadixString(16)}${name.length}.jpg');
+  }
+
+  Future<Uint8List?> photo(String name) async {
+    final f = await _photo(name);
+    return await f.exists() ? await f.readAsBytes() : null;
+  }
+
+  Future<void> keepPhoto(String name, Uint8List bytes) async => (await _photo(name)).writeAsBytes(bytes, flush: true);
+
   // ---- queue of offline status taps ----
   Future<List<PendingStatus>> pending() async {
     final list = await _readJson('pending.json');
@@ -198,6 +240,22 @@ class OfflineStore {
   }
 
   Future<void> setCachedTripList(List<TripSummary> trips) => _writeJson('trip_list.json', trips.map((t) => t.toJson()).toList());
+
+  // ---- what's new, shown when the signal drops ----
+  Future<List<TripAlert>> cachedAlerts() async {
+    final list = await _readJson('alerts.json');
+    return list is List ? list.whereType<Map>().map((e) => TripAlert.fromJson(e.cast<String, dynamic>())).toList() : [];
+  }
+
+  Future<void> setCachedAlerts(List<TripAlert> alerts) => _writeJson('alerts.json', alerts.map((a) => a.toJson()).toList());
+
+  // ---- the passport ----
+  Future<Json?> cachedPassport() async {
+    final j = await _readJson('passport.json');
+    return j is Map ? j.cast<String, dynamic>() : null;
+  }
+
+  Future<void> setCachedPassport(Json passport) => _writeJson('passport.json', passport);
 
   // ---- settings ----
   Future<AppSettings> settings() async {

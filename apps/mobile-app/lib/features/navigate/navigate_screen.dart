@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -11,6 +12,7 @@ import '../../core/theme.dart';
 import '../../data/app_state.dart';
 import '../../data/models.dart';
 import '../../shared/widgets.dart';
+import '../today/today_screen.dart' show hereProvider;
 import 'location.dart';
 
 /// Where to go: a stop on a day (with the road route into it), or any point (a stay, a hospital).
@@ -89,6 +91,21 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
     });
   }
 
+  /// On the day itself, Today takes over: how long to stay, then the stamp. Any other day just
+  /// ticks the stop off.
+  Future<void> _arrive(TripBundle trip, NavTarget target) async {
+    if (trip.dayOn(todayYmd())?.number == target.dayNumber) {
+      ref.read(hereProvider.notifier).update((m) => {...m, trip.id: target.stopId!});
+      return context.go('/trip/${trip.id}/today');
+    }
+    try {
+      await ref.read(tripServiceProvider).setStatus(trip.id, target.dayNumber!, target.stopId!, 'done');
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) showToast(context, '$e');
+    }
+  }
+
   @override
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
@@ -104,7 +121,7 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
 
     if (trip == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (target == null) {
-      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.wrong_location_outlined, title: 'No location for this stop', text: 'This stop has no map position.'));
+      return Scaffold(appBar: AppBar(), body: const EmptyState(mark: TIcons.pin, title: 'No spot on the map', text: 'This stop has no address yet. Open it on the trip page and pick the place.'));
     }
 
     final fix = loc.valueOrNull;
@@ -146,7 +163,7 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
             if (loc.hasError)
               _LocationProblem(error: loc.error)
             else if (fix == null)
-              const Padding(padding: EdgeInsets.all(32), child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Finding you… (works without internet)')]))
+              const Padding(padding: EdgeInsets.all(32), child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Finding you. This works without internet.')]))
             else ...[
               SizedBox(
                 height: 170,
@@ -154,51 +171,51 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
                   Container(
                     width: 170,
                     height: 170,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: arrived ? context.ds.goodSoft : context.ds.acSoft),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: arrived ? context.ds.goodSoft : context.ds.soft),
                   ),
                   if (arrived)
-                    Icon(Icons.flag_rounded, size: 84, color: context.ds.good)
+                    TIcon(TIcons.pin, size: 84, color: context.ds.good)
                   else if (facing != null && bearing != null)
                     AnimatedRotation(
                       turns: _arrowTurns((bearing - facing) % 360),
                       duration: const Duration(milliseconds: 250),
-                      child: Icon(Icons.navigation_rounded, size: 110, color: offRoute ? context.ds.warn : context.ds.ac),
+                      child: Icon(Icons.navigation_rounded, size: 110, color: offRoute ? context.ds.warnFill : context.ds.fill),
                     )
                   else
                     Column(mainAxisSize: MainAxisSize.min, children: [
                       Text(bearing == null ? '' : compassPoint(bearing),
-                          style: TextStyle(fontSize: 44, height: 52 / 44, letterSpacing: -0.88, fontWeight: FontWeight.w600, color: context.ds.ac)),
-                      Text('Head this way', style: TextStyle(color: context.ds.tx2)),
+                          style: context.head(44).copyWith(color: context.ds.link)),
+                      Text('Head this way', style: context.sub),
                     ]),
                 ]),
               ),
               const SizedBox(height: 12),
               Text(
                 arrived ? 'You’re here' : formatDistance(roadLeft ?? distance!),
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(fontFeatures: Ds.tabular),
+                style: context.head(34).copyWith(fontFeatures: Ds.tabular),
               ),
               Text(
                 arrived
                     ? target.name
                     : [
-                        roadLeft != null ? 'by road' : 'straight line, ${compassPoint(bearing!)}',
-                        if (walkMin != null) '~${formatMinutes(walkMin)} on foot',
-                        if (fix.accuracy > 50) 'GPS ±${fix.accuracy.round()} m',
-                      ].join(' · '),
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: context.ds.tx2, fontFeatures: Ds.tabular),
+                        roadLeft != null ? 'by road' : 'in a straight line, ${compassPoint(bearing!)}',
+                        if (walkMin != null) 'about ${formatMinutes(walkMin)} on foot',
+                        if (fix.accuracy > 50) 'give or take ${fix.accuracy.round()} m',
+                      ].join(', '),
+                style: context.sub.copyWith(fontSize: 14.5, fontFeatures: Ds.tabular),
                 textAlign: TextAlign.center,
               ),
               if (facing == null && !arrived)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text('No compass on this phone — start walking and the arrow follows your direction.',
-                      style: TextStyle(color: context.ds.tx3, fontSize: 12, height: 16 / 12), textAlign: TextAlign.center),
+                  child: Text('No compass on this phone. Start walking and the arrow follows you.',
+                      style: context.sub, textAlign: TextAlign.center),
                 ),
             ],
             if (offRoute) ...[
               const SizedBox(height: 12),
               Notice(
-                text: 'You’re ${formatDistance(onRoute.distanceM)} off the planned road. The arrow points straight at the stop — head back to the blue line if the way is blocked.',
+                text: 'You’re ${formatDistance(onRoute.distanceM)} off the planned road. The arrow points straight at the stop. If the way is blocked, head back to the drawn road.',
                 icon: Icons.alt_route,
                 tone: 'warn',
               ),
@@ -220,9 +237,9 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
                       },
                     ),
                     children: [
-                      ref.read(tilesProvider).layer(),
+                      LookTiles(child: ref.read(tilesProvider).layer()),
                       PolylineLayer(polylines: [
-                        if (target.route.length >= 2) Polyline(points: target.route, color: TrippinColors.route, strokeWidth: 6),
+                        if (target.route.length >= 2) Polyline(points: target.route, color: context.isDark ? TrippinColors.routeNight : TrippinColors.route, strokeWidth: 6),
                         if (fix != null)
                           Polyline(
                             points: [fix.point, target.point],
@@ -233,7 +250,7 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
                       ]),
                       MarkerLayer(markers: [
                         // The stop: an ink pin (red is kept for problems).
-                        Marker(point: target.point, width: 40, height: 40, alignment: Alignment.topCenter, child: Icon(Icons.location_on, size: 40, color: context.ds.tx)),
+                        Marker(point: target.point, width: 40, height: 40, alignment: Alignment.topCenter, child: Icon(Icons.location_on, size: 40, color: target.dayNumber == null ? context.ds.ink : context.ds.day(target.dayNumber!))),
                         if (fix != null)
                           Marker(
                             point: fix.point,
@@ -277,31 +294,13 @@ class _NavigateScreenState extends ConsumerState<NavigateScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: Row(children: [
-              if (arrived && target.stopId != null && target.dayNumber != null)
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () async {
-                      await ref.read(tripServiceProvider).setStatus(widget.tripId, target.dayNumber!, target.stopId!, 'done');
-                      if (context.mounted) Navigator.pop(context);
-                    },
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('Mark visited'),
-                  ),
-                )
-              else
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => openDirections(context, target.point, label: target.name),
-                    icon: const Icon(Icons.directions_outlined),
-                    label: const Text('Google Maps'),
-                  ),
-                ),
-              const SizedBox(width: 8),
-              IconButton.outlined(
-                tooltip: 'Show to a driver',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DriverCard(name: target.name, address: target.address ?? ''))),
-                icon: const Icon(Icons.local_taxi_outlined),
+              Expanded(
+                child: arrived && target.stopId != null && target.dayNumber != null
+                    ? TButton('We’re here', icon: TIcons.check, wide: true, onTap: () => _arrive(trip, target))
+                    : TButton('Open Google Maps', icon: TIcons.route, wide: true, onTap: () => openDirections(context, target.point, label: target.name)),
               ),
+              const SizedBox(width: 8),
+              TIconButton(TIcons.cab, label: 'Show it to a driver', bg: context.ds.soft, fg: context.ds.link, size: 52, onTap: () => context.push('/driver', extra: (name: target.name, address: target.address ?? ''))),
             ]),
           ),
         ),
@@ -319,12 +318,12 @@ class _LocationProblem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(children: [
-        DsIconTile(Icons.location_off_outlined, tone: DsTone.warn, size: 48),
+        IconDisc(TIcons.pin, size: 48, bg: context.ds.warnSoft, fg: context.ds.warn),
         const SizedBox(height: 10),
         Text(e is LocationError ? e.message : 'Couldn’t get your location.', textAlign: TextAlign.center),
         if (e is LocationError) ...[
           const SizedBox(height: 10),
-          FilledButton(onPressed: () => openLocationSettings(e.issue), child: const Text('Open settings')),
+          TButton('Open settings', onTap: () => openLocationSettings(e.issue)),
         ],
       ]),
     );
@@ -354,22 +353,24 @@ class _DriverCardState extends State<DriverCard> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.white,
-        appBar: AppBar(backgroundColor: Colors.white, foregroundColor: Colors.black, title: const Text('Show this to your driver')),
+        // One bright card in every look: it's held up to someone in the sun.
+        backgroundColor: _paper,
+        appBar: AppBar(backgroundColor: _paper, foregroundColor: _type, title: Text('Show this to your driver', style: context.head(18).copyWith(color: _type))),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Please take me to', style: TextStyle(color: Colors.black54, fontSize: 20)),
-              const SizedBox(height: 12),
-              // Deliberately black on white in both themes: it's held up to a driver in daylight.
-              Text(widget.name, style: const TextStyle(color: Colors.black, fontSize: 40, fontWeight: FontWeight.w600, height: 48 / 40, letterSpacing: -0.8)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Please take us to', style: context.strong.copyWith(color: _type, fontSize: 20)),
+              const SizedBox(height: 10),
+              Text(widget.name, style: context.head(46).copyWith(color: _type, height: 1.1)),
               if (widget.address.isNotEmpty) ...[
                 const SizedBox(height: 20),
-                Text(widget.address, style: const TextStyle(color: Colors.black87, fontSize: 24, height: 1.3)),
+                Text(widget.address, style: context.strong.copyWith(color: _type, fontSize: 23, height: 1.35)),
               ],
             ]),
           ),
         ),
       );
+
+  static const _paper = Color(0xFFFFD43B), _type = Color(0xFF08302C);
 }

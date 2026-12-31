@@ -4,16 +4,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:itinerary_planner/core/api_client.dart';
 import 'package:itinerary_planner/core/theme.dart';
+import 'package:itinerary_planner/data/account.dart';
+import 'package:itinerary_planner/data/alerts.dart';
 import 'package:itinerary_planner/data/app_state.dart';
 import 'package:itinerary_planner/data/models.dart';
 import 'package:itinerary_planner/data/offline_store.dart';
@@ -25,6 +25,8 @@ import 'package:itinerary_planner/features/trip/connected_apps.dart';
 import 'package:itinerary_planner/router.dart';
 import 'package:itinerary_planner/shared/widgets.dart';
 import 'package:latlong2/latlong.dart';
+
+import 'fonts.dart';
 
 class _Store extends OfflineStore {
   _Store(this.saved);
@@ -82,6 +84,18 @@ class _Links extends TripLinksNotifier {
       });
 }
 
+class _Alerts extends AlertsNotifier {
+  @override
+  Future<Alerts> build() async => Alerts([
+        TripAlert(id: 'a1', type: 'trip_comment', title: 'Asha commented on Goa with friends', message: 'Can we do the fort at sunset?', tripId: 'goa', read: false, at: DateTime.now().subtract(const Duration(hours: 3))),
+      ]);
+}
+
+class _Keys extends OwnKeysNotifier {
+  @override
+  Future<OwnKeys> build() async => {OwnKey.gemini: '4f2a'};
+}
+
 class _Tokens extends TokenStorage {
   @override
   Future<String?> read() async => null;
@@ -109,52 +123,6 @@ Json _shiftedBundle() {
   return jsonDecode(text) as Json;
 }
 
-/// Real fonts (IBM Plex from assets/fonts; Roboto and Material icons from the Flutter SDK cache) so the PNGs look like the app.
-/// Returns false when they can't be found (e.g. a CI runner without the font cache): the fallback
-/// test font draws every glyph as a wide box, so text overflows and the screenshots mean nothing —
-/// the screenshot tests then mark themselves skipped.
-Future<bool> _loadFonts() async {
-  final exe = Platform.resolvedExecutable; // <flutter>/bin/cache/artifacts/engine/<platform>/flutter_tester
-  final candidates = <String>[
-    if (Platform.environment['FLUTTER_ROOT'] != null) '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts',
-    '${File(exe).parent.parent.parent.path}/material_fonts',
-    'D:/flutter/bin/cache/artifacts/material_fonts',
-  ];
-  // TRIPPIN_SCREENS_NO_FONTS=1 reproduces a runner without the SDK's font cache.
-  final fonts = Platform.environment['TRIPPIN_SCREENS_NO_FONTS'] == '1'
-      ? null
-      : candidates.where((d) => File('$d/materialicons-regular.otf').existsSync()).firstOrNull;
-  if (fonts == null) {
-    debugPrint('screens_test: Flutter material fonts not found — screenshot tests skipped');
-    return false;
-  }
-  try {
-    final roboto = FontLoader('Roboto');
-    for (final f in ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf', 'roboto-black.ttf', 'roboto-italic.ttf']) {
-      final file = File('$fonts/$f');
-      if (file.existsSync()) roboto.addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())));
-    }
-    await roboto.load();
-    // The app's own typeface, bundled under assets/fonts.
-    for (final (family, files) in [
-      ('IBM Plex Sans', ['IBMPlexSans-Regular.ttf', 'IBMPlexSans-Medium.ttf', 'IBMPlexSans-SemiBold.ttf', 'IBMPlexSans-Bold.ttf']),
-      ('IBM Plex Mono', ['IBMPlexMono-Regular.ttf', 'IBMPlexMono-Medium.ttf']),
-    ]) {
-      final loader = FontLoader(family);
-      for (final f in files) {
-        loader.addFont(Future.value(ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync())));
-      }
-      await loader.load();
-    }
-    final icons = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(File('$fonts/materialicons-regular.otf').readAsBytesSync())));
-    await icons.load();
-    return true;
-  } catch (e) {
-    debugPrint('screens_test: could not load fonts ($e) — screenshot tests skipped');
-    return false;
-  }
-}
-
 void main() {
   late TripBundle bundle;
   late List<Override> overrides;
@@ -165,7 +133,7 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     dotenv.testLoad(fileInput: 'API_BASE_URL=http://example.test/api/v1\nWEB_URL=http://example.test');
-    fontsLoaded = await _loadFonts();
+    fontsLoaded = await loadFonts();
     bundle = TripBundle.fromJson(_shiftedBundle());
     final saved = SavedTrip(summary: bundle.summary, version: bundle.version, savedAt: DateTime.now().subtract(const Duration(hours: 2)), mapsSaved: true, sizeKb: 52);
     // Near Ujjain's Ram Ghat, a little off the road into Kal Bhairav.
@@ -182,6 +150,8 @@ void main() {
       tripLinksProvider.overrideWith(_Links.new),
       locationProvider.overrideWith((ref) => Stream.value(const Fix(me, 8, 0, 0))),
       headingProvider.overrideWith((ref) => Stream.value(35.0)),
+      alertsProvider.overrideWith(_Alerts.new),
+      ownKeysProvider.overrideWith(_Keys.new),
       appVersionProvider.overrideWith((ref) async => '0.1.0 (1)'),
       updateProvider.overrideWith((ref) async => AppUpdate(version: '0.2.0', buildNumber: 2, url: 'http://example.test/trippin.apk')),
     ];
@@ -237,14 +207,17 @@ void main() {
 
   testWidgets('home', (t) => shoot(t, '1-home', '/'));
   testWidgets('trip', (t) => shoot(t, '2-trip', '/trip/${bundle.id}'));
-  testWidgets('trip connected apps', (t) => shoot(t, '2b-trip-apps', '/trip/${bundle.id}', then: (t) async {
+  testWidgets('trip connected apps', (t) => shoot(t, '2b-trip-apps', '/trip/${bundle.id}?tab=crew', then: (t) async {
         await t.scrollUntilVisible(find.text('Install InFrame'), 300, scrollable: find.byType(Scrollable).first);
         await t.drag(find.byType(Scrollable).first, const Offset(0, 200));
         await t.pump(const Duration(milliseconds: 300));
       }));
-  testWidgets('day', (t) => shoot(t, '3-day', '/trip/${bundle.id}/day/1'));
-  testWidgets('stop', (t) => shoot(t, '4-stop', '/trip/${bundle.id}/day/1', then: (t) async {
-        await t.tap(find.text('Shri Mahakaleshwar Jyotirlinga Temple').first);
+  testWidgets('day', (t) => shoot(t, '3-day', '/trip/${bundle.id}?day=1'));
+  testWidgets('stop', (t) => shoot(t, '4-stop', '/trip/${bundle.id}?day=1', then: (t) async {
+        final stop = find.text('Shri Mahakaleshwar Jyotirlinga Temple').first;
+        await Scrollable.ensureVisible(t.element(stop), alignment: .4);
+        await t.pump(const Duration(milliseconds: 300));
+        await t.tap(stop);
         for (var i = 0; i < 6; i++) {
           await t.pump(const Duration(milliseconds: 100));
         }
@@ -254,9 +227,10 @@ void main() {
     final stop = day.stops.firstWhere((s) => s.name == 'Kal Bhairav Temple');
     return shoot(t, '5-navigate', '/trip/${bundle.id}/navigate?day=1&stop=${stop.id}');
   });
-  testWidgets('map', (t) => shoot(t, '6-map', '/trip/${bundle.id}/day/1/map'));
+  testWidgets('map', (t) => shoot(t, '6-map', '/trip/${bundle.id}/map?day=1'));
   testWidgets('safety', (t) => shoot(t, '7-safety', '/trip/${bundle.id}/safety'));
-  testWidgets('settings', (t) => shoot(t, '8-settings', '/settings'));
+  testWidgets('me', (t) => shoot(t, '8-me', '/me'));
+  testWidgets('alerts', (t) => shoot(t, '9-alerts', '/alerts'));
   testWidgets('login', (t) async {
     if (!fontsLoaded) {
       markTestSkipped('Flutter fonts not available — run locally with the Flutter SDK for screenshots');

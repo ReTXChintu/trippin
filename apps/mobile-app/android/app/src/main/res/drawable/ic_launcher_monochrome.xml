@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo in one colour, for Android 13's themed icons: a solid stone with the cap's edge and the T
+     cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="33.6" android:translateY="30.6" android:scaleX="1.2" android:scaleY="1.2">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M1.75,39.25V15a15.25,15.25 0,0 1,30.5 0v24.25zM1.75,15.75h30.5v2.5h-30.5zM10.5,21.5h13a1.75,1.75 0,0 1,0 3.5h-4.5v8a2,2 0,0 1,-4 0v-8h-4.5a1.75,1.75 0,0 1,0 -3.5z" />
+    </group>
+</vector>

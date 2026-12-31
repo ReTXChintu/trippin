@@ -1,10 +1,30 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/config.dart';
 import '../core/theme.dart';
+import 'cards.dart';
+import 'icons.dart';
+import 'toast.dart';
+
+// Everything shared, from one import.
+export '../data/plan.dart' show minutesOf;
+export 'avatars.dart';
+export 'bottom_bar.dart';
+export 'buttons.dart';
+export 'cards.dart';
+export 'chips.dart';
+export 'day_strip.dart';
+export 'icons.dart';
+export 'milestone.dart';
+export 'motion.dart';
+export 'secret_field.dart';
+export 'segmented_tabs.dart';
+export 'sheet.dart';
+export 'sky_bar.dart';
+export 'toast.dart';
+export 'trip_scene.dart';
 
 /// The design system's semantic tones: soft fill + strong text/icon.
 enum DsTone { neutral, accent, good, warn, crit }
@@ -12,7 +32,7 @@ enum DsTone { neutral, accent, good, warn, crit }
 extension DsToneColors on DsTone {
   /// (soft background, strong foreground) for this tone.
   (Color, Color) colors(DsColors c) => switch (this) {
-        DsTone.neutral => (c.sunk, c.tx2),
+        DsTone.neutral => (c.sunk, c.tx),
         DsTone.accent => (c.acSoft, c.ac),
         DsTone.good => (c.goodSoft, c.good),
         DsTone.warn => (c.warnSoft, c.warn),
@@ -20,7 +40,7 @@ extension DsToneColors on DsTone {
       };
 }
 
-/// Badge / status tag (§7.4): 24 high, radius 6, 12/600, optional 14 px icon.
+/// Badge with a Material icon. New screens use [Tag], which has the redesign's icons and tones.
 class Pill extends StatelessWidget {
   const Pill(this.text, {super.key, this.icon, this.tone = DsTone.neutral, this.bg, this.fg});
   final String text;
@@ -35,15 +55,14 @@ class Pill extends StatelessWidget {
     final (toneBg, toneFg) = tone.colors(context.ds);
     final color = fg ?? toneFg;
     return Container(
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(color: bg ?? toneBg, borderRadius: BorderRadius.circular(Ds.rSm)),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: bg ?? toneBg, borderRadius: BorderRadius.circular(99)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 14, color: color), const SizedBox(width: 4)],
         Flexible(
           child: Text(
             text,
-            style: TextStyle(fontSize: 12, height: 16 / 12, fontWeight: FontWeight.w600, color: color, fontFeatures: Ds.tabular),
+            style: TextStyle(fontSize: 11.5, height: 1.35, fontWeight: FontWeight.w700, color: color, fontFeatures: Ds.tabular),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -52,7 +71,7 @@ class Pill extends StatelessWidget {
   }
 }
 
-/// Icon tile (§7.5): a 40 (or 36) rounded-10 square in a soft tint with the icon in the strong one.
+/// A Material icon in a soft circle. New screens use [IconDisc].
 class DsIconTile extends StatelessWidget {
   const DsIconTile(this.icon, {super.key, this.tone = DsTone.accent, this.size = 40, this.bg, this.fg});
   final IconData icon;
@@ -67,13 +86,13 @@ class DsIconTile extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: bg ?? toneBg, borderRadius: BorderRadius.circular(Ds.rMd)),
+      decoration: BoxDecoration(color: bg ?? toneBg, shape: BoxShape.circle),
       child: Icon(icon, size: size >= 40 ? 20 : 18, color: fg ?? toneFg),
     );
   }
 }
 
-/// The numbered square for a day, in the day's map colour (white numeral, tabular).
+/// A day's number on a small milestone in the day's own colour.
 class DayNumberTile extends StatelessWidget {
   const DayNumberTile(this.number, {super.key, this.size = 40});
   final int number;
@@ -84,15 +103,16 @@ class DayNumberTile extends StatelessWidget {
         width: size,
         height: size,
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: TrippinColors.day(number), borderRadius: BorderRadius.circular(Ds.rMd)),
-        child: Text(
-          '$number',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: size >= 40 ? 17 : 13, fontFeatures: Ds.tabular),
+        padding: EdgeInsets.only(top: size * .06),
+        decoration: BoxDecoration(
+          color: context.ds.day(number),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(size / 2), bottom: Radius.circular(size * .2)),
         ),
+        child: Text('$number', textScaler: TextScaler.noScaling, style: context.head(size * .46, color: context.ds.onDay)),
       );
 }
 
-/// A section heading over cards: 17/24 600 ink, sentence case.
+/// A section heading with space above it, for plain lists. [SectionHeader] is the same without the space.
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key, this.trailing});
   final String text;
@@ -101,13 +121,13 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(0, 24, 0, 10),
         child: Row(children: [
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleMedium))),
           ?trailing,
         ]),
       );
 }
 
-/// A callout (§7.5): radius 12, 20 px icon. `accent` is the info variant (accent tint, ink text);
+/// A callout. `accent` is the info variant (accent tint, ink text);
 /// warn / danger / success use their soft fill and strong text; neutral is the sunk notice.
 class Notice extends StatelessWidget {
   const Notice({super.key, required this.text, this.icon = Icons.info_outline, this.tone = 'accent', this.action});
@@ -122,7 +142,7 @@ class Notice extends StatelessWidget {
       'warn' => (c.warnSoft, c.warn, c.warn),
       'danger' => (c.critSoft, c.crit, c.crit),
       'success' => (c.goodSoft, c.good, c.good),
-      'neutral' => (c.sunk, c.tx2, c.tx2),
+      'neutral' => (c.sunk, c.tx2, c.tx),
       _ => (c.acSoft, c.ac, c.tx),
     };
     return Container(
@@ -131,17 +151,20 @@ class Notice extends StatelessWidget {
       child: Row(children: [
         Icon(icon, color: iconColor, size: 20),
         const SizedBox(width: 12),
-        Expanded(child: Text(text, style: TextStyle(color: textColor, fontSize: 14, height: 20 / 14, fontWeight: FontWeight.w500))),
+        Expanded(child: Text(text, style: TextStyle(color: textColor, fontSize: 13.5, height: 1.4, fontWeight: FontWeight.w600))),
         ?action,
       ]),
     );
   }
 }
 
-/// Empty state (§7.11, full-page form): 48 icon tile, title, one sentence, one action.
+/// Nothing here yet: an icon, a title, one sentence and one thing to do. [art] replaces the icon
+/// (the logo's stone, say).
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, required this.text, this.action});
-  final IconData icon;
+  const EmptyState({super.key, this.icon, this.mark, this.art, required this.title, required this.text, this.action});
+  final IconData? icon;
+  final TIconData? mark;
+  final Widget? art;
   final String title, text;
   final Widget? action;
   @override
@@ -151,16 +174,21 @@ class EmptyState extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(Ds.rLg)),
-            child: Icon(icon, color: c.tx3, size: 24),
-          ),
-          const SizedBox(height: 12),
-          Text(title, style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-          const SizedBox(height: 4),
-          Text(text, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.tx2), textAlign: TextAlign.center),
+          if (art != null)
+            art!
+          else if (mark != null)
+            IconDisc(mark!, size: 56)
+          else if (icon != null)
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: c.soft, shape: BoxShape.circle),
+              child: Icon(icon, color: c.link, size: 24),
+            ),
+          const SizedBox(height: 14),
+          Text(title, style: context.head(20), textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: c.sub), textAlign: TextAlign.center),
           if (action != null) ...[const SizedBox(height: 16), action!],
         ]),
       ),
@@ -186,20 +214,16 @@ class InfoRow extends StatelessWidget {
       );
 }
 
-/// A secondary button in the destructive style: transparent, crit text, crit-soft border.
-ButtonStyle dsDangerOutline(BuildContext context) => OutlinedButton.styleFrom(
-      backgroundColor: Colors.transparent,
-      foregroundColor: context.ds.crit,
-      side: BorderSide(color: context.ds.critSoft),
-    );
+/// A quiet button with red words, for Material buttons on older screens ([TButton.danger] otherwise).
+ButtonStyle dsDangerOutline(BuildContext context) => OutlinedButton.styleFrom(foregroundColor: context.ds.bad);
 
-/// The final "Remove" / "Sign out" in a confirm dialog: crit fill, white text.
+/// The final "Remove" / "Sign out" in a confirm dialog.
 ButtonStyle dsDangerFilled(BuildContext context) => FilledButton.styleFrom(
-      backgroundColor: context.ds.critFill,
-      foregroundColor: Colors.white,
+      backgroundColor: context.ds.bad,
+      foregroundColor: context.ds.onBad,
     );
 
-/// A map control floating over tiles: surface, hairline, radius 12, a small lift.
+/// A map control floating over tiles.
 class MapControl extends StatelessWidget {
   const MapControl({super.key, required this.icon, required this.tooltip, required this.onPressed, this.size = 48});
   final IconData icon;
@@ -229,6 +253,40 @@ class MapControl extends StatelessWidget {
   }
 }
 
+/// Ordinary map tiles in the look's colours: teal sea and cream land in Pop, paler in Clean, dark in
+/// Night. Forests and main roads step back so the trip's own lines stand out.
+class LookTiles extends StatelessWidget {
+  const LookTiles({super.key, required this.child});
+  final Widget child;
+
+  // Fitted to openstreetmap.org's colours: sea, land, forest, main roads and writing.
+  static const _pop = ColorFilter.matrix([
+    .964, .333, -.439, 0, 39.7, //
+    .201, .487, -.071, 0, 101.7,
+    -.215, .293, .535, 0, 87.4,
+    0, 0, 0, 1, 0,
+  ]);
+  static const _clean = ColorFilter.matrix([
+    .675, .223, -.118, 0, 67.9, //
+    .217, .431, -.012, 0, 102.8,
+    -.096, .329, .394, 0, 99.3,
+    0, 0, 0, 1, 0,
+  ]);
+  // Turns light and dark around, takes most of the colour out and tints it blue-green.
+  static const _night = ColorFilter.matrix([
+    -.17, -.50, -.06, 0, 205, //
+    -.16, -.55, -.07, 0, 226,
+    -.15, -.53, -.09, 0, 230,
+    0, 0, 0, 1, 0,
+  ]);
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+        colorFilter: context.isDark ? _night : (context.ds.bg == DsColors.clean.bg ? _clean : _pop),
+        child: child,
+      );
+}
+
 /// Opens Google Maps (or any maps app) with directions to a point. Works offline when the area
 /// is downloaded in Google Maps too.
 Future<void> openDirections(BuildContext context, LatLng to, {String? label}) async {
@@ -248,9 +306,8 @@ Future<void> callNumber(BuildContext context, String number) async {
   }
 }
 
-/// The inverse toast (§7.12): ink fill, paper text, radius 12, floating.
-void toast(BuildContext context, String message) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+/// A short note at the bottom ([showToast] without the undo).
+void toast(BuildContext context, String message) => showToast(context, message);
 
 /// "Fri 16 Oct" (the suite's day format, §4.3).
 String shortDate(String ymd) {
@@ -269,69 +326,12 @@ String dateRange(String start, String end) {
   return '${s.day} ${months[s.month - 1]} – ${e.day} ${months[e.month - 1]} ${e.year}';
 }
 
+/// The time now. Tests put a trip's own day here.
+DateTime Function() clockNow = DateTime.now;
+
 String todayYmd() {
-  final n = DateTime.now();
+  final n = clockNow();
   return '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
-}
-
-/// Minutes since midnight for "HH:mm".
-int? minutesOf(String hhmm) {
-  final p = hhmm.split(':');
-  if (p.length != 2) return null;
-  final h = int.tryParse(p[0]), m = int.tryParse(p[1]);
-  return h == null || m == null ? null : h * 60 + m;
-}
-
-/// The Trippin' mark, built like every mark in the suite (design system 7.16 and 10): a 28-unit
-/// square, radius 8, in the app accent, with a 2.2-stroke round-cap glyph in `acTx`. Trippin's
-/// glyph is a route line ending in a pin. Same drawing as the web app's `BrandMark`.
-class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, this.size = 28});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ds;
-    return Semantics(
-      excludeSemantics: true,
-      child: CustomPaint(size: Size.square(size), painter: _BrandMarkPainter(c.ac, c.acTx)),
-    );
-  }
-}
-
-class _BrandMarkPainter extends CustomPainter {
-  const _BrandMarkPainter(this.fill, this.ink);
-  final Color fill, ink;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 28, size.height / 28);
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 28, 28), const Radius.circular(8)), Paint()..color = fill);
-    final stroke = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    // The route, from bottom-left up towards the pin.
-    final route = ui.Path()
-      ..moveTo(6.5, 21.5)
-      ..cubicTo(9.1, 21.5, 9.9, 19.9, 11.5, 18.1)
-      ..cubicTo(12.9, 16.5, 14.1, 15.7, 16.1, 15.7);
-    canvas.drawPath(route, stroke);
-    // The pin.
-    final pin = ui.Path()
-      ..moveTo(19.5, 15.6)
-      ..cubicTo(17.4, 13.4, 16.3, 11.6, 16.3, 10.0)
-      ..arcToPoint(const Offset(22.7, 10.0), radius: const Radius.circular(3.2))
-      ..cubicTo(22.7, 11.6, 21.6, 13.4, 19.5, 15.6)
-      ..close();
-    canvas.drawPath(pin, stroke);
-    canvas.drawCircle(const Offset(19.5, 10), 1.1, Paint()..color = ink);
-  }
-
-  @override
-  bool shouldRepaint(_BrandMarkPainter old) => old.fill != fill || old.ink != ink;
 }
 
 String ago(DateTime t) {
@@ -340,4 +340,14 @@ String ago(DateTime t) {
   if (d.inMinutes < 60) return '${d.inMinutes} min ago';
   if (d.inHours < 24) return '${d.inHours} h ago';
   return '${d.inDays} d ago';
+}
+
+/// Opens a page of the Trippin website in the browser. [path] starts with "/".
+Future<bool> openWebsite([String path = '']) async {
+  final base = AppConfig.webUrl.replaceFirst(RegExp(r'/+$'), '');
+  try {
+    return await launchUrl(Uri.parse('$base$path'), mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false;
+  }
 }
