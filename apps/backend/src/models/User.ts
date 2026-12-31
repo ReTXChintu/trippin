@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
-import type { UserPreferences } from "@/types";
+import { NOTIFICATION_VOICES, type UserPreferences } from "@/types";
 import { AI_PROVIDERS, type AiProviderName } from "@/constants/ai";
 
 export interface IUserDocument extends Document {
@@ -42,6 +42,8 @@ const UserSchema = new Schema<IUserDocument>(
       defaultTravelStyle: String,
       defaultTransportation: String,
       interests: [String],
+      voice: { type: String, enum: NOTIFICATION_VOICES },
+      crewPush: Boolean,
     },
     openaiApiKeyEncrypted: { type: String },
     googleMapsApiKeyEncrypted: { type: String },

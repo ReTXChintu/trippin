@@ -31,6 +31,7 @@ const PlaceSchema = new Schema(
     rating: Number,
     userRatingCount: Number,
     imageUrl: String,
+    photoName: String,
     recommendedVisitTime: String,
     bestSeason: String,
     entryFee: String,

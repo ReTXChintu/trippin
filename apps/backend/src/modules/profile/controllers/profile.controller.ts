@@ -4,6 +4,7 @@ import {
   aiModelsQuerySchema,
   aiSettingsSchema,
   apiKeysSchema,
+  notificationSettingsSchema,
   profileSchema,
 } from "@/modules/auth/validators/auth.validator";
 import {
@@ -38,6 +39,14 @@ export async function updateProfileHandler(req: Request, res: Response) {
 
   const profile = await getProfile(req.user!.sub);
   return sendOk(res, { profile, message: result.message });
+}
+
+/** PUT /profile/notifications { voice?, crewPush? } */
+export async function updateNotificationSettingsHandler(req: Request, res: Response) {
+  const parsed = notificationSettingsSchema.safeParse(req.body);
+  if (!parsed.success) return sendError(res, parsed.error.issues[0]?.message ?? "Invalid input", 400);
+  await UserRepository.updateNotificationSettings(req.user!.sub, parsed.data);
+  return sendOk(res, { profile: await getProfile(req.user!.sub) });
 }
 
 export async function updateApiKeysHandler(req: Request, res: Response) {

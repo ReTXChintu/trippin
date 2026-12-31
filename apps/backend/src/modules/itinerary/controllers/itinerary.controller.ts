@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { sendError, sendResult } from "@/lib/response";
+import { sendError, sendResult, type ActionResult } from "@/lib/response";
 import {
   getItineraryForTrip,
   getItineraryRoutes,
@@ -19,17 +19,39 @@ import {
   addStop,
   updateStop,
   removeStop,
+  swapStop,
   undoItineraryChange,
   setStopStatus,
   replanFromNow,
   aiEditPlan,
   optimizeDayRoute,
+  applyDayChange,
+  setDayStart,
 } from "@/modules/itinerary/services/itinerary.service";
+import { getFits, previewDayChange, previewLate, withReview } from "@/modules/itinerary/services/itinerary-review.service";
 import { getMealSuggestions } from "@/modules/itinerary/services/itinerary-meals.service";
 
 export async function get(req: Request, res: Response) {
   const result = await getItineraryForTrip(req.user!.sub, req.params.id);
-  return sendResult(res, result, 200);
+  return sendResult(res, await withReview(req.user!.sub, req.params.id, result), 200);
+}
+
+/** Where a stop, a place or every idea would fit on the plan. */
+export async function fits(req: Request, res: Response) {
+  const { stopId, placeId, insteadOf } = req.query;
+  return sendResult(res, await getFits(req.user!.sub, { tripId: req.params.id, stopId, placeId, insteadOf }));
+}
+
+/** What a ready-made change ("Sleep in", "Less driving"…) would do to a day. Saves nothing. */
+export async function changePreview(req: Request, res: Response) {
+  const { dayNumber, change } = req.query;
+  return sendResult(res, await previewDayChange(req.user!.sub, { tripId: req.params.id, dayNumber, change }));
+}
+
+/** The rest of the day when you set off later. Saves nothing. */
+export async function latePreview(req: Request, res: Response) {
+  const { dayNumber, time, fromStopId, skipStopId } = req.query;
+  return sendResult(res, await previewLate(req.user!.sub, { tripId: req.params.id, dayNumber, time, fromStopId, skipStopId }));
 }
 
 export async function getRoutes(req: Request, res: Response) {
@@ -56,22 +78,24 @@ export async function act(req: Request, res: Response) {
   const action = body.action ?? "generate";
   const userId = req.user!.sub;
 
+  /** Every change answers with the new plan and its review. */
+  const done = async <T extends object>(result: ActionResult<T>) => sendResult(res, await withReview(userId, tripId, result));
+
   switch (action) {
     case "generate":
-      return sendResult(res, await generateItinerary(userId, { tripId, legId: body.legId }));
+      return done(await generateItinerary(userId, { tripId, legId: body.legId }));
     case "summarize":
-      return sendResult(res, await generateItinerarySummary(userId, { tripId }));
+      return done(await generateItinerarySummary(userId, { tripId }));
     case "generateAiCandidate":
-      return sendResult(res, await generateAiCandidate(userId, { tripId, legId: body.legId, instructions: body.instructions }));
+      return done(await generateAiCandidate(userId, { tripId, legId: body.legId, instructions: body.instructions }));
     case "getComparison":
-      return sendResult(res, await getItineraryComparison(userId, { tripId, legId: body.legId }));
+      return done(await getItineraryComparison(userId, { tripId, legId: body.legId }));
     case "keepSystem":
-      return sendResult(res, await keepSystemItinerary(userId, { tripId, legId: body.legId }));
+      return done(await keepSystemItinerary(userId, { tripId, legId: body.legId }));
     case "keepAi":
-      return sendResult(res, await keepAiItinerary(userId, { tripId, legId: body.legId }));
+      return done(await keepAiItinerary(userId, { tripId, legId: body.legId }));
     case "applyMergedDays":
-      return sendResult(
-        res,
+      return done(
         await applyMergedDays(userId, {
           tripId,
           legId: body.legId,
@@ -80,8 +104,7 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "movePlaceToDay":
-      return sendResult(
-        res,
+      return done(
         await movePlaceFromOptional(userId, {
           tripId,
           placeId: body.placeId,
@@ -91,10 +114,9 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "generateGuide":
-      return sendResult(res, await generateLegGuide(userId, { tripId, legId: body.legId }));
+      return done(await generateLegGuide(userId, { tripId, legId: body.legId }));
     case "reorder":
-      return sendResult(
-        res,
+      return done(
         await reorderItineraryStops(userId, {
           tripId,
           dayNumber: body.dayNumber,
@@ -102,8 +124,7 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "moveStop":
-      return sendResult(
-        res,
+      return done(
         await moveItineraryStop(userId, {
           tripId,
           stopId: body.stopId,
@@ -113,8 +134,7 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "updateMealSlot":
-      return sendResult(
-        res,
+      return done(
         await updateMealSlot(userId, {
           tripId,
           dayNumber: body.dayNumber,
@@ -126,13 +146,9 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "setLock":
-      return sendResult(
-        res,
-        await setStopLock(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId, locked: body.locked }),
-      );
+      return done(await setStopLock(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId, locked: body.locked }));
     case "addStop":
-      return sendResult(
-        res,
+      return done(
         await addStop(userId, {
           tripId,
           dayNumber: body.dayNumber,
@@ -144,8 +160,7 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "updateStop":
-      return sendResult(
-        res,
+      return done(
         await updateStop(userId, {
           tripId,
           dayNumber: body.dayNumber,
@@ -157,20 +172,23 @@ export async function act(req: Request, res: Response) {
         }),
       );
     case "removeStop":
-      return sendResult(res, await removeStop(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId }));
+      return done(await removeStop(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId }));
+    case "swapStop":
+      return done(await swapStop(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId, placeId: body.placeId }));
     case "setStatus":
-      return sendResult(
-        res,
-        await setStopStatus(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId, status: body.status ?? null }),
-      );
+      return done(await setStopStatus(userId, { tripId, dayNumber: body.dayNumber, stopId: body.stopId, status: body.status ?? null }));
     case "replanFromNow":
-      return sendResult(res, await replanFromNow(userId, { tripId, dayNumber: body.dayNumber, time: body.time }));
+      return done(await replanFromNow(userId, { tripId, dayNumber: body.dayNumber, time: body.time, fromStopId: body.fromStopId, skipStopId: body.skipStopId }));
     case "optimizeDay":
-      return sendResult(res, await optimizeDayRoute(userId, { tripId, dayNumber: body.dayNumber }));
+      return done(await optimizeDayRoute(userId, { tripId, dayNumber: body.dayNumber }));
+    case "changeDay":
+      return done(await applyDayChange(userId, { tripId, dayNumber: body.dayNumber, change: body.change }));
+    case "setDayStart":
+      return done(await setDayStart(userId, { tripId, dayNumber: body.dayNumber, time: body.time ?? null }));
     case "aiEdit":
-      return sendResult(res, await aiEditPlan(userId, { tripId, instruction: body.instruction }));
+      return done(await aiEditPlan(userId, { tripId, instruction: body.instruction }));
     case "undo":
-      return sendResult(res, await undoItineraryChange(userId, { tripId }));
+      return done(await undoItineraryChange(userId, { tripId }));
     default:
       return sendError(res, "Unknown action", 400);
   }

@@ -31,6 +31,15 @@ export class ItineraryRepository {
     return ItineraryRepository.findByTripIdOnly(tripId);
   }
 
+  /** Just the days of several trips, by trip. */
+  static async findDaysByTripIds(tripIds: string[]): Promise<Map<string, Itinerary["days"]>> {
+    await connectDB();
+    const docs = await ItineraryModel.find({ tripId: { $in: tripIds.map(tripObjectId) } })
+      .select(WITHOUT_SNAPSHOT_BODIES)
+      .lean();
+    return new Map(docs.map((doc) => [String(doc.tripId), toItineraryDTO(doc as unknown as IItineraryDocument).days]));
+  }
+
   static async findByTripIdOnly(tripId: string): Promise<Itinerary | null> {
     await connectDB();
     if (!mongoose.isValidObjectId(tripId)) return null;

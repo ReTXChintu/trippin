@@ -20,6 +20,8 @@ function mergePlaceWithExisting(existing: PlaceDetail, incoming: Place): PlaceDe
   return {
     ...prev,
     ...base,
+    // The first one found stays: a new name for the same picture would only fetch it again.
+    photoName: prev.photoName ?? base.photoName,
     photoNames: prev.photoNames,
     photoUrls: prev.photoUrls,
     weekdayDescriptions: base.weekdayDescriptions ?? prev.weekdayDescriptions,

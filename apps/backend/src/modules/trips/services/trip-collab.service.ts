@@ -4,7 +4,7 @@ import { z } from "zod";
 import { connectDB } from "@/lib/mongodb";
 import { COMMENT_TARGETS, PendingTripMember, TripComment, TripInvite, type ITripCommentDocument } from "@/models/TripCollab";
 import { Trip as TripModel } from "@/models/Trip";
-import { NotificationRepository } from "@/repositories/notification.repository";
+import { notify } from "@/modules/notifications/services/notify.service";
 import { TripRepository } from "@/repositories/trip.repository";
 import { UserRepository } from "@/repositories/user.repository";
 import type { Trip } from "@/modules/trips/types/trip.types";
@@ -134,13 +134,11 @@ export async function acceptInvite(userId: string, token: string): Promise<Resul
   await emitTripEvent(tripId, "trip.members_changed");
 
   const joiner = await UserRepository.findById(userId);
-  await NotificationRepository.create({
-    userId: String(trip.userId),
-    type: "trip_member_joined",
-    title: `${joiner?.name ?? "Someone"} joined your trip`,
-    message: `${joiner?.name ?? "Someone"} joined "${trip.title}" with an invite link (${invite.role === "viewer" ? "view only" : "can edit"}).`,
+  await notify(
+    String(trip.userId),
+    { type: "trip_member_joined", who: joiner?.name ?? "Someone", trip: trip.title, access: invite.role === "viewer" ? "view only" : "can edit" },
     tripId,
-  });
+  );
 
   return { success: true, data: { tripId }, message: `You joined "${trip.title}"` };
 }
@@ -212,17 +210,10 @@ export async function addComment(userId: string, tripId: string, raw: unknown): 
   const trip = await TripModel.findById(tripId).select({ title: 1, userId: 1, memberIds: 1 }).lean();
   if (trip) {
     const others = [String(trip.userId), ...(trip.memberIds ?? []).map(String)].filter((id) => id !== userId);
-    const about = parsed.data.targetLabel ? ` on ${parsed.data.targetLabel}` : "";
     const preview = parsed.data.text.length > 140 ? `${parsed.data.text.slice(0, 140)}…` : parsed.data.text;
     await Promise.all(
       others.map((id) =>
-        NotificationRepository.create({
-          userId: id,
-          type: "trip_comment",
-          title: `${doc.userName} commented${about}`,
-          message: `"${preview}" — ${trip.title}`,
-          tripId,
-        }),
+        notify(id, { type: "trip_comment", who: doc.userName, trip: trip.title, text: preview, about: parsed.data.targetLabel }, tripId),
       ),
     );
   }

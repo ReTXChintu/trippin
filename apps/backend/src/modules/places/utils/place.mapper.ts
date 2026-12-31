@@ -29,6 +29,7 @@ export function toPlainPlace(place: Place): Place {
     rating: place.rating,
     userRatingCount: place.userRatingCount,
     imageUrl: place.imageUrl,
+    photoName: place.photoName ?? (place as PlaceDetail).photoNames?.[0],
     priceLevel: place.priceLevel,
     recommendedVisitTime: place.recommendedVisitTime,
     bestSeason: place.bestSeason,

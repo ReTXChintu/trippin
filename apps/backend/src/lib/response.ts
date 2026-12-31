@@ -31,7 +31,7 @@ export function sendResult<T>(res: Response, result: ActionResult<T>, okStatus =
     return sendError(res, result.error, statusForError(result.error));
   }
   if (result.data !== undefined) {
-    return sendOk(res, result.data, okStatus);
+    return res.status(okStatus).json({ success: true, data: result.data, ...(result.message ? { message: result.message } : {}) });
   }
   return sendOk(res, { message: result.message ?? "OK" }, okStatus);
 }

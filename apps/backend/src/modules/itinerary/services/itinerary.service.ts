@@ -11,7 +11,7 @@ import {
   addCustomStop,
   buildDaysFromPlaceAssignment,
   collectPreservedStops,
-  estimateTravelLookup,
+  fillTripMeals,
   fillUnscheduledPlaces,
   forceInsertPlaceIntoDay,
   generateItineraryDays,
@@ -25,6 +25,15 @@ import {
   type EngineEnv,
   type LegZones,
 } from "@/modules/itinerary/services/itinerary-engine.service";
+import { fillMeals } from "@/modules/itinerary/planner/meals";
+import { changeDay } from "@/modules/itinerary/planner/change-day";
+import { runLate } from "@/modules/itinerary/planner/late";
+import {
+  buildEnv,
+  findFoodForEmptyMeals,
+  placeIdsInDays,
+  type ScheduleEnv,
+} from "@/modules/itinerary/services/schedule-env.service";
 import { legBasePoint, locateDayTrips, normalizeDayTrips } from "@/modules/trips/utils/day-trips";
 import { buildVisitIntelSummary } from "@/modules/itinerary/services/itinerary-enrichment.service";
 import {
@@ -38,6 +47,8 @@ import type { Trip } from "@/modules/trips/types/trip.types";
 import type { TripLeg } from "@/modules/trips/types/trip-leg.types";
 import {
   addStopSchema,
+  changeDaySchema,
+  setDayStartSchema,
   aiCandidateSchema,
   optimizeDaySchema,
   aiEditPlanSchema,
@@ -50,6 +61,7 @@ import {
   reorderStopsSchema,
   replanFromNowSchema,
   setStopStatusSchema,
+  swapStopSchema,
   setStopLockSchema,
   tripIdSchema,
   updateMealSlotSchema,
@@ -64,6 +76,7 @@ import {
   isDayOwnedByLeg,
 } from "@/modules/trips/utils/trip-leg.utils";
 import { getLegDayBounds } from "@/modules/itinerary/utils/leg-day-bounds.utils";
+import { clock12 } from "@/modules/places/utils/opening-hours.utils";
 import { haversineKm, minutesToTime, parseTimeToMinutes } from "@/utils/geo";
 
 export type ItineraryActionResult<T = void> =
@@ -84,32 +97,6 @@ function invalid<T>(issues: { message: string }[]): ItineraryActionResult<T> {
 // ---------------------------------------------------------------------------------------------
 // Scheduling environment: places + travel times (real routes when a Maps key is available)
 // ---------------------------------------------------------------------------------------------
-
-interface ScheduleEnv extends EngineEnv {
-  googleMapsKey?: string;
-}
-
-function placeIdsInDays(days: ItineraryDay[]): string[] {
-  return days.flatMap((d) => d.stops.map((s) => s.placeId)).filter((id) => id && !id.startsWith("transfer-"));
-}
-
-async function buildEnv(trip: Trip, placeIds: string[], extraPlaces: Place[] = []): Promise<ScheduleEnv> {
-  const unique = [...new Set(placeIds.filter(Boolean))];
-  const places = await PlacesService.getCachedPlaces(unique);
-  const placesById = new Map<string, Place>();
-  for (const place of [...places, ...extraPlaces]) {
-    if (place.googlePlaceId) placesById.set(place.googlePlaceId, place);
-  }
-
-  let googleMapsKey: string | undefined;
-  try {
-    googleMapsKey = (await getOwnerApiKeysForTripDto(trip)).googleMaps?.trim() || undefined;
-  } catch {
-    googleMapsKey = undefined;
-  }
-
-  return { trip, placesById, travel: estimateTravelLookup(trip.transportationMode), googleMapsKey };
-}
 
 /** Adds day-trip areas (located, with fixed dates) so generation keeps each town on its own day. */
 async function withDayTripZones(env: ScheduleEnv): Promise<ScheduleEnv> {
@@ -326,11 +313,12 @@ export async function generateItinerary(
     }
 
     const generated = generateItineraryDays(env, places, preserved);
+    const planned = (await findFoodForEmptyMeals(generated.days, env)) ? fillTripMeals(generated.days, env) : generated.days;
 
     // Re-time with real routes; anything that no longer fits is dropped here and re-homed below.
-    const strictPass = await retimeWithRoutes(env, generated.days, { strict: true });
+    const strictPass = await retimeWithRoutes(env, planned, { strict: true });
     const filled = fillUnscheduledPlaces(strictPass.days, places, env);
-    const finalPass = await retimeWithRoutes(env, filled.days);
+    const finalPass = await retimeWithRoutes(env, fillTripMeals(filled.days, env, { onlyBroken: true }));
 
     let days = finalPass.days;
     let optionalPlaces = filled.optionalPlaces;
@@ -384,8 +372,14 @@ async function applyDayEdit(
   opts: { optionalPlaces?: OptionalItineraryPlace[]; extraPlaces?: Place[] } = {},
 ): Promise<Itinerary> {
   const byNumber = new Map(changed.map((d) => [d.dayNumber, d]));
-  const merged = existing.days.map((d) => byNumber.get(d.dayNumber) ?? d);
-  const env = await buildEnv(trip, placeIdsInDays(changed), opts.extraPlaces);
+  const env = await buildEnv(trip, placeIdsInDays(existing.days), opts.extraPlaces);
+  // A restaurant the planner picked follows the day: when the edit left it out of the way or shut,
+  // another one takes its place.
+  const used = new Set(existing.days.flatMap((d) => (byNumber.has(d.dayNumber) ? [] : d.stops.map((s) => s.placeId))));
+  const merged = existing.days.map((d) => {
+    const next = byNumber.get(d.dayNumber);
+    return next ? fillMeals(next, env, used, { onlyBroken: true }) : d;
+  });
   const { days } = await retimeWithRoutes(env, merged, { dayNumbers: new Set(byNumber.keys()) });
   return commit(trip, existing, { days, optionalPlaces: opts.optionalPlaces }, label);
 }
@@ -628,6 +622,7 @@ export async function updateMealSlot(
       placeName: mealLabel(stop.mealType),
       coordinates: undefined,
       category: undefined,
+      autoPicked: undefined,
     };
   } else if (placeId) {
     try {
@@ -646,6 +641,7 @@ export async function updateMealSlot(
       placeName: place.name,
       coordinates: place.coordinates,
       category: place.category,
+      autoPicked: undefined,
     };
   }
 
@@ -682,10 +678,8 @@ export async function movePlaceFromOptional(
   const { trip, itinerary: existing } = loaded;
   if (!existing) return { success: false, error: "Itinerary not found" };
 
-  // Any place the traveller picked can go on a day — whether it "didn't fit" when the plan was made
-  // or was picked afterwards.
-  const isOptional = existing.optionalPlaces.some((p) => p.placeId === placeId);
-  if (!isOptional && !getAggregatedSelectedPlaceIds(trip).includes(placeId)) {
+  // Anything the traveller picked or was shown for this trip can go on a day.
+  if (!isKnownPlace(trip, existing, placeId)) {
     return { success: false, error: "Add this place to your trip first." };
   }
   const scheduledOn = existing.days.find((d) => d.stops.some((s) => s.placeId === placeId));
@@ -706,6 +700,54 @@ export async function movePlaceFromOptional(
   return { success: true, data: { itinerary }, message: "Place added to your itinerary." };
 }
 
+function isKnownPlace(trip: Trip, itinerary: Itinerary, placeId: string): boolean {
+  return (
+    itinerary.optionalPlaces.some((p) => p.placeId === placeId) ||
+    getAggregatedSelectedPlaceIds(trip).includes(placeId) ||
+    getEffectiveLegs(trip).some((l) => [l.discoveryPoolIds, l.marketPoolIds, l.foodPoolIds].some((ids) => ids.includes(placeId)))
+  );
+}
+
+/** Puts one place where another was, that same day, as one change that undo reverses. */
+export async function swapStop(userId: string, input: unknown): Promise<ItineraryActionResult<{ itinerary: Itinerary }>> {
+  const parsed = swapStopSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error.issues);
+
+  const { tripId, dayNumber, stopId, placeId } = parsed.data;
+  const loaded = await loadTripAndItinerary(userId, tripId);
+  if ("error" in loaded) return { success: false, error: loaded.error };
+  const { trip, itinerary: existing } = loaded;
+  const day = existing?.days.find((d) => d.dayNumber === dayNumber);
+  const stop = day?.stops.find((s) => s.id === stopId);
+  if (!existing || !day || !stop) return { success: false, error: "Stop not found" };
+  if (stop.stopType === "transfer" || stop.stopType === "return" || stop.stopType === "meal") {
+    return { success: false, error: "Only a place to visit can be swapped like this" };
+  }
+  if (!isKnownPlace(trip, existing, placeId)) return { success: false, error: "Add this place to your trip first." };
+  const scheduledOn = existing.days.find((d) => d.stops.some((s) => s.placeId === placeId));
+  if (scheduledOn) return { success: false, error: `Already on ${dayLabel(scheduledOn)}` };
+
+  const env = await buildEnv(trip, [...placeIdsInDays([day]), placeId]);
+  const place = env.placesById.get(placeId);
+  if (!place) return { success: false, error: "Place not found. Look for places again." };
+
+  const without = { ...day, stops: day.stops.filter((s) => s.id !== stopId) };
+  const nextDay = forceInsertPlaceIntoDay(without, place, env, { userAdded: true });
+  const optionalPlaces = existing.optionalPlaces.filter((p) => p.placeId !== placeId && p.placeId !== stop.placeId);
+  if (stop.placeId) {
+    optionalPlaces.push({
+      placeId: stop.placeId,
+      placeName: stop.placeName,
+      category: stop.category,
+      coordinates: stop.coordinates,
+      legId: stop.legId ?? day.legId,
+      reason: `You swapped it for ${place.name}.`,
+    });
+  }
+  const itinerary = await applyDayEdit(trip, existing, [nextDay], `Swap ${stop.placeName} for ${place.name}`, { optionalPlaces });
+  return { success: true, data: { itinerary }, message: `${place.name} is in, ${stop.placeName} is back in your ideas.` };
+}
+
 export async function optimizeDayRoute(
   userId: string,
   input: unknown,
@@ -723,26 +765,95 @@ export async function optimizeDayRoute(
   if (targets.length === 0) return { success: false, error: "Day not found" };
 
   const env = await buildEnv(trip, placeIdsInDays(targets));
-  let saved = 0;
+  let savedKm = 0;
+  let savedMinutes = 0;
   const changed: ItineraryDay[] = [];
   for (const day of targets) {
     const result = optimizeDayOrder(day, env);
-    if (result.day !== day) {
+    if (result.changed) {
       changed.push(result.day);
-      saved += result.beforeKm - result.afterKm;
+      savedKm += result.savedKm;
+      savedMinutes += result.savedMinutes;
     }
   }
   if (changed.length === 0) {
-    return { success: true, data: { itinerary: existing, savedKm: 0 }, message: "Already the shortest order." };
+    return { success: true, data: { itinerary: existing, savedKm: 0 }, message: "Already in the best order." };
   }
-  const label = dayNumber !== undefined ? `Optimize route of ${dayLabel(targets[0])}` : "Optimize every day's route";
+  const label = dayNumber !== undefined ? `Best order for ${dayLabel(targets[0])}` : "Best order for every day";
   const itinerary = await applyDayEdit(trip, existing, changed, label);
-  const km = Math.round(saved);
   return {
     success: true,
-    data: { itinerary, savedKm: km },
-    message: km > 0 ? `Reordered for a shorter drive — about ${km} km less.` : "Reordered for a shorter drive.",
+    data: { itinerary, savedKm: Math.max(0, Math.round(savedKm)) },
+    message: savedMinutes >= 5 ? `Best order found: ${savedMinutes} min less driving.` : "Best order found: everything is at a better time.",
   };
+}
+
+/** Applies one of the ready-made changes ("Sleep in", "Less driving"…). Stops it takes off the day go
+ * back to the ideas, and undo brings everything back. */
+export async function applyDayChange(
+  userId: string,
+  input: unknown,
+): Promise<ItineraryActionResult<{ itinerary: Itinerary }>> {
+  const parsed = changeDaySchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error.issues);
+
+  const { tripId, dayNumber, change } = parsed.data;
+  const loaded = await loadTripAndItinerary(userId, tripId);
+  if ("error" in loaded) return { success: false, error: loaded.error };
+  const { trip, itinerary: existing } = loaded;
+  const day = existing?.days.find((d) => d.dayNumber === dayNumber);
+  if (!existing || !day) return { success: false, error: "Day not found" };
+
+  const env = await buildEnv(trip, placeIdsInDays([day]));
+  const result = changeDay(day, change, env);
+  if (result.reason) return { success: false, error: result.reason };
+
+  const gone = result.removed.filter((s) => s.placeId);
+  const optionalPlaces = [
+    ...existing.optionalPlaces.filter((p) => !gone.some((s) => s.placeId === p.placeId)),
+    ...gone.map((s) => ({
+      placeId: s.placeId,
+      placeName: s.placeName,
+      category: s.category,
+      coordinates: s.coordinates,
+      legId: s.legId ?? day.legId,
+      reason: `Taken off ${dayLabel(day)} to make it lighter.`,
+    })),
+  ];
+  const itinerary = await applyDayEdit(trip, existing, [result.day], `${DAY_CHANGE_LABELS[change]}, ${dayLabel(day)}`, {
+    optionalPlaces,
+    extraPlaces: placeIdsInDays([result.day]).flatMap((id) => env.placesById.get(id) ?? []),
+  });
+  return { success: true, data: { itinerary }, message: result.notes[0]?.text };
+}
+
+const DAY_CHANGE_LABELS = {
+  order: "Best order",
+  later: "Sleep in",
+  drive: "Less driving",
+  easy: "Fewer stops",
+  beach: "More beach time",
+  cheap: "Spend less",
+} as const;
+
+/** Starts one day at another time than the rest of the trip. */
+export async function setDayStart(
+  userId: string,
+  input: unknown,
+): Promise<ItineraryActionResult<{ itinerary: Itinerary }>> {
+  const parsed = setDayStartSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error.issues);
+
+  const { tripId, dayNumber, time } = parsed.data;
+  const loaded = await loadTripAndItinerary(userId, tripId);
+  if ("error" in loaded) return { success: false, error: loaded.error };
+  const { trip, itinerary: existing } = loaded;
+  const day = existing?.days.find((d) => d.dayNumber === dayNumber);
+  if (!existing || !day) return { success: false, error: "Day not found" };
+
+  const label = time ? `Start ${dayLabel(day)} at ${clock12(parseTimeToMinutes(time))}` : `Usual start for ${dayLabel(day)}`;
+  const itinerary = await applyDayEdit(trip, existing, [{ ...day, startTime: time ?? undefined }], label);
+  return { success: true, data: { itinerary } };
 }
 
 export async function undoItineraryChange(
@@ -1356,7 +1467,7 @@ export async function replanFromNow(
   const parsed = replanFromNowSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error.issues);
 
-  const { tripId, dayNumber, time } = parsed.data;
+  const { tripId, dayNumber, time, fromStopId, skipStopId } = parsed.data;
   const loaded = await loadTripAndItinerary(userId, tripId);
   if ("error" in loaded) return { success: false, error: loaded.error };
   const { trip, itinerary: existing } = loaded;
@@ -1376,12 +1487,12 @@ export async function replanFromNow(
     }
   }
 
-  const { day: replanned } = retimeDay(day, routedEnv, { fromMinutes: parseTimeToMinutes(time) });
+  const replanned = runLate(day, routedEnv, { fromMinutes: parseTimeToMinutes(time), fromStopId, skipStopId });
   const itinerary = await commit(
     trip,
     existing,
     { days: existing.days.map((d) => (d.dayNumber === dayNumber ? replanned : d)) },
-    `Re-plan ${dayLabel(day)} from ${time}`,
+    `Running late on ${dayLabel(day)}`,
   );
-  return { success: true, data: { itinerary }, message: `Re-planned from ${time}` };
+  return { success: true, data: { itinerary }, message: "The rest of the day has new times" };
 }

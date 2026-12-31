@@ -8,7 +8,7 @@ import {
   addTripMemberSchema,
   removeTripMemberSchema,
 } from "@/modules/trips/validators/trip-member.validator";
-import { NotificationRepository } from "@/repositories/notification.repository";
+import { notify } from "@/modules/notifications/services/notify.service";
 import { TripRepository } from "@/repositories/trip.repository";
 import { UserRepository } from "@/repositories/user.repository";
 import {
@@ -128,13 +128,7 @@ export async function addTripMember(
     addedByName: adder?.name ?? "Someone",
   });
   // In the app (and so on their phone) as well as by email.
-  await NotificationRepository.create({
-    userId: targetId,
-    type: "trip_member_added",
-    title: `${adder?.name ?? "Someone"} added you to ${trip.title}`,
-    message: "Open the trip to see the plan.",
-    tripId: trip.id,
-  });
+  await notify(targetId, { type: "trip_member_added", who: adder?.name ?? "Someone", trip: trip.title }, trip.id);
 
   const members = await buildMemberList(updated.userId, updated.memberIds, updated.viewerIds);
 
@@ -188,13 +182,7 @@ export async function claimPendingMemberships(userId: string, email: string): Pr
       joined.push(String(invite.tripId));
       await emitTripEvent(String(invite.tripId), "trip.members_changed");
 
-      await NotificationRepository.create({
-        userId: String(trip.userId),
-        type: "trip_member_joined",
-        title: `${who} joined your trip`,
-        message: `${who} (${email}) signed in to Trippin and joined "${trip.title}".`,
-        tripId: String(invite.tripId),
-      });
+      await notify(String(trip.userId), { type: "trip_member_joined", who, trip: trip.title }, String(invite.tripId));
     }
     await PendingTripMemberModel.deleteOne({ _id: invite._id });
   }
@@ -247,13 +235,7 @@ export async function leaveTrip(tripId: string, userId: string): Promise<TripMem
   await emitTripEvent(tripId, "trip.members_changed");
 
   if (owner) {
-    await NotificationRepository.create({
-      userId: owner._id.toString(),
-      type: "trip_member_left",
-      title: `${leaver.name} left your trip`,
-      message: `${leaver.name} (${leaver.email}) left "${trip.title}".`,
-      tripId: trip.id,
-    });
+    await notify(owner._id.toString(), { type: "trip_member_left", who: leaver.name, trip: trip.title }, trip.id);
 
     await sendTripMemberLeftEmail({
       toEmail: owner.email,

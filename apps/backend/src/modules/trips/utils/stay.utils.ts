@@ -19,7 +19,7 @@ export function getEffectiveStays(leg: TripLeg): TripStay[] {
       address: leg.hotelAddress,
       coordinates: leg.hotelCoordinates,
       checkInDate: leg.startDate,
-      checkOutDate: leg.endDate,
+      checkOutDate: leg.leaveDate ?? leg.endDate,
     },
   ];
 }
@@ -69,7 +69,7 @@ export function syncLegacyHotelFields(leg: TripLeg): TripLeg {
 export function getUncoveredNights(leg: TripLeg): string[] {
   const uncovered: string[] = [];
   const cursor = new Date(`${leg.startDate}T00:00:00Z`);
-  const end = new Date(`${leg.endDate}T00:00:00Z`);
+  const end = new Date(`${leg.leaveDate ?? leg.endDate}T00:00:00Z`);
   while (cursor < end) {
     const date = cursor.toISOString().slice(0, 10);
     if (!getNightStay(leg, date)) uncovered.push(date);

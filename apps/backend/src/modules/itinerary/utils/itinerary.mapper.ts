@@ -52,6 +52,8 @@ function toStopDTO(stop: IItineraryStop): ItineraryStop {
     travelDistanceKm: stop.travelDistanceKm,
     cost: stop.cost,
     status: stop.status,
+    autoPicked: stop.autoPicked,
+    forSunset: stop.forSunset,
   };
 }
 
@@ -65,6 +67,7 @@ function toDayDTO(day: IItineraryDay): ItineraryDay {
     dayType: day.dayType,
     transferLabel: day.transferLabel,
     dressCode: day.dressCode,
+    startTime: day.startTime,
   };
 }
 
@@ -136,6 +139,7 @@ export function toPlainItineraryDays(days: ItineraryDay[]): ItineraryDay[] {
     dayType: day.dayType,
     transferLabel: day.transferLabel,
     dressCode: day.dressCode,
+    startTime: day.startTime,
     stops: day.stops.map((stop) => ({
       id: stop.id,
       placeId: stop.placeId,
@@ -164,6 +168,8 @@ export function toPlainItineraryDays(days: ItineraryDay[]): ItineraryDay[] {
       travelDistanceKm: stop.travelDistanceKm,
       cost: stop.cost,
       status: stop.status,
+    autoPicked: stop.autoPicked,
+    forSunset: stop.forSunset,
     })),
   }));
 }

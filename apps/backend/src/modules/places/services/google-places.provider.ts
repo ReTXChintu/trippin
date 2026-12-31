@@ -7,7 +7,6 @@ import {
   PLACE_DETAILS_RICH_FIELD_MASK,
   PLACES_API_BASE,
   PLACES_NEARBY_FIELD_MASK,
-  PLACES_SEARCH_FIELD_MASK,
   SEARCH_MIN_QUERY_LENGTH,
 } from "@/constants/google-places";
 import type {
@@ -127,7 +126,7 @@ export class GooglePlacesProvider implements PlacesProvider {
     const data = await this.postJson<{ places?: unknown[]; nextPageToken?: string }>(
       `${PLACES_API_BASE}/places:searchText`,
       body,
-      PLACES_SEARCH_FIELD_MASK,
+      PLACES_NEARBY_FIELD_MASK,
     );
 
     const results = (data.places ?? [])

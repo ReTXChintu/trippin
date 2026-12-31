@@ -189,6 +189,7 @@ export function mapSearchResultToPlace(
     formattedAddress: result.address,
     tags: types.slice(0, 5),
     averageVisitDurationMinutes: 90,
+    photoName: result.photoName,
   };
 }
 
@@ -250,6 +251,7 @@ export function mapGoogleToPlace(
     priceLevel: formatPriceLevel(raw.priceLevel),
     source: "google",
     formattedAddress: raw.formattedAddress,
+    photoName: raw.photos?.[0]?.name,
   };
 }
 

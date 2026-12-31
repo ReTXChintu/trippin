@@ -146,6 +146,13 @@ export function formatClockMinutes(minutes: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** "5:30 pm" — for sentences people read. */
+export function clock12(minutes: number): string {
+  const m = ((minutes % FULL_DAY) + FULL_DAY) % FULL_DAY;
+  const h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+}
+
 export function formatWindows(windows: TimeWindow[] | null): string | undefined {
   if (windows === null) return undefined;
   if (windows.length === 0) return "Closed";
@@ -183,7 +190,7 @@ export function fitVisitToHours(
       return {
         start,
         unavailable: false,
-        warning: wait >= NOTABLE_WAIT_MINUTES ? `Opens at ${formatClockMinutes(w.start)} — ${wait} min wait` : undefined,
+        warning: wait >= NOTABLE_WAIT_MINUTES ? `Opens at ${clock12(w.start)}, ${wait} min wait` : undefined,
       };
     }
   }
@@ -194,7 +201,7 @@ export function fitVisitToHours(
     return {
       start,
       unavailable: true,
-      warning: `Closes at ${formatClockMinutes(partial.end)} — only ${Math.max(partial.end - start, 0)} min there`,
+      warning: `Shuts at ${clock12(partial.end)}, so only ${Math.max(partial.end - start, 0)} min there`,
     };
   }
 
@@ -202,6 +209,6 @@ export function fitVisitToHours(
   return {
     start: arrivalMin,
     unavailable: true,
-    warning: `Already closed when you arrive (closes ${formatClockMinutes(last.end)})`,
+    warning: `Shut when you arrive (closes at ${clock12(last.end)})`,
   };
 }

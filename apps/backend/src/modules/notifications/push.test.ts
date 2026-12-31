@@ -157,6 +157,37 @@ describe("what's pushed", () => {
     assert.equal(sent.length, 0, "other edits say nothing");
   });
 
+  test("each person hears it in the voice they chose, and can keep the crew's news off the phone", async () => {
+    const asha = await makeUser("Asha");
+    const ravi = await makeUser("Ravi");
+    const phone = `fcm-${uniq()}`;
+    await call(ravi, "POST", "/notifications/devices", { token: phone });
+    const set = await call(ravi, "PUT", "/profile/notifications", { voice: "hinglish" });
+    assert.equal(set.body.data.profile.preferences.voice, "hinglish");
+    assert.equal((await call(ravi, "PUT", "/profile/notifications", { voice: "pirate" })).status, 400);
+    assert.equal((await call(ravi, "PUT", "/profile/notifications", {})).status, 400);
+
+    const trip = (await call(asha, "POST", "/trips", GOA)).body.data.trip;
+    await call(asha, "POST", `/trips/${trip.id}/members`, { email: ravi.email });
+    await settle();
+    assert.deepEqual(sent.map((s) => s.title), ["Asha ne tumhe Goa mein add kiya"]);
+
+    sent.length = 0;
+    const off = await call(ravi, "PUT", "/profile/notifications", { crewPush: false });
+    assert.deepEqual([off.body.data.profile.preferences.voice, off.body.data.profile.preferences.crewPush], ["hinglish", false]);
+    await call(asha, "PATCH", `/trips/${trip.id}`, { ...GOA, title: "Goa 2" });
+    await settle();
+    assert.equal(sent.length, 0);
+    const list = (await call(ravi, "GET", "/notifications")).body.data.notifications;
+    assert.equal(list[0].title, `"Goa" ab "Goa 2" hai`, "still in the app");
+  });
+
+  test("the passport is only yours, and empty until something is ticked off", async () => {
+    const asha = await makeUser("Asha");
+    const res = await call(asha, "GET", "/passport?today=2026-12-01");
+    assert.deepEqual(res.body.data.passport, { places: 0, walkedKm: 0, mealsOut: 0, pages: [] });
+  });
+
   test("the wording", () => {
     const base = { title: "Goa", startDate: "2026-12-20T00:00:00.000Z", endDate: "2026-12-26T00:00:00.000Z" };
     assert.deepEqual(notify.tripChangeNote(base, { ...base, title: "Goa trip" }, "Asha"), {

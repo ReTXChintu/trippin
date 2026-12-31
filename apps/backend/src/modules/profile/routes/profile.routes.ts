@@ -4,6 +4,7 @@ import {
   getProfileHandler,
   updateProfileHandler,
   updateApiKeysHandler,
+  updateNotificationSettingsHandler,
   updateAiSettingsHandler,
   listAiModelsHandler,
   googleUsageHandler,
@@ -14,6 +15,7 @@ const router = Router();
 router.use(authMiddleware);
 router.get("/", getProfileHandler);
 router.patch("/", updateProfileHandler);
+router.put("/notifications", updateNotificationSettingsHandler);
 router.put("/api-keys", updateApiKeysHandler);
 router.put("/ai-settings", updateAiSettingsHandler);
 router.get("/ai-models", listAiModelsHandler);

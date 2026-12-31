@@ -34,6 +34,8 @@ export class NotificationRepository {
     title: string;
     message: string;
     tripId?: string;
+    /** False keeps it in the app only. */
+    push?: boolean;
   }): Promise<NotificationDTO> {
     await connectDB();
     const doc = await Notification.create({
@@ -45,7 +47,7 @@ export class NotificationRepository {
     });
     const dto = toDTO(doc);
     // Every in-app notification is also a push to their phones; it never holds up what caused it.
-    void pushToUser(dto.userId, {
+    if (data.push !== false) void pushToUser(dto.userId, {
       title: dto.title,
       body: dto.message,
       data: { type: dto.type, notificationId: dto.id, ...(dto.tripId ? { tripId: dto.tripId, link: `/trip/${dto.tripId}` } : {}) },

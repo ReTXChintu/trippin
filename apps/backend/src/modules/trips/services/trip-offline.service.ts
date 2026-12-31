@@ -6,8 +6,12 @@ import { getRoutesForDays, type DayRoute } from "@/modules/itinerary/services/it
 import { PlacesService } from "@/modules/places/services/places.service";
 import { GooglePlacesProvider } from "@/modules/places/services/google-places.provider";
 import { getTripWeatherForTrip, type DayWeather } from "@/modules/trips/services/trip-weather.service";
+import { buildReview } from "@/modules/itinerary/services/itinerary-review.service";
+import type { PlanReview } from "@/modules/itinerary/planner/review";
 import type { Trip } from "@/modules/trips/types/trip.types";
 import type { Itinerary } from "@/modules/itinerary/types";
+import { placeKind, visitMinutes, type PlaceKind } from "@/modules/itinerary/planner/place-profile";
+import { User } from "@/models/User";
 import { ItineraryRepository } from "@/repositories/itinerary.repository";
 import { TripRepository } from "@/repositories/trip.repository";
 import type { ActionResult } from "@/lib/response";
@@ -24,6 +28,19 @@ export interface OfflinePlace {
   entryFee?: string;
   priceLevel?: string;
   description?: string;
+  /** For GET /places/photo. */
+  photoName?: string;
+  /** What it is (beach, fort, temple…) and how long to plan for it. */
+  kind: PlaceKind;
+  minutes: number;
+}
+
+/** Someone on the trip, owner first. */
+export interface OfflinePerson {
+  id: string;
+  name: string;
+  avatar?: string;
+  role: "owner" | "editor" | "viewer";
 }
 
 export interface SafetyPlace {
@@ -41,6 +58,10 @@ export interface OfflineBundle {
   generatedAt: string;
   trip: Omit<Trip, "discoveryPoolIds" | "foodPoolIds" | "marketPoolIds" | "vehicleRentalSuggestions" | "destinationBrief">;
   itinerary: Itinerary | null;
+  /** Each day's verdict, sunset, free time and what to fix. */
+  review: PlanReview | null;
+  people: OfflinePerson[];
+  /** On the plan, picked, and the best of what was found nearby. */
   places: OfflinePlace[];
   routes: DayRoute[];
   weather: DayWeather[];
@@ -190,6 +211,18 @@ function safetyPoints(trip: Trip): { point: { lat: number; lng: number }; near: 
   return out.filter((p, i) => out.findIndex((q) => km(p.point, q.point) < 2) === i).slice(0, 6);
 }
 
+async function tripPeople(trip: Trip): Promise<OfflinePerson[]> {
+  const ids = [trip.userId, ...trip.memberIds];
+  const users = await User.find({ _id: { $in: ids } }).select({ name: 1, avatar: 1 }).lean();
+  const byId = new Map(users.map((u) => [String(u._id), u]));
+  return ids.flatMap((id) => {
+    const u = byId.get(id);
+    if (!u) return [];
+    const role = id === trip.userId ? "owner" : trip.viewerIds.includes(id) ? "viewer" : "editor";
+    return [{ id, name: u.name, avatar: u.avatar || undefined, role } satisfies OfflinePerson];
+  });
+}
+
 export async function getOfflineBundleVersion(userId: string, tripId: string): Promise<ActionResult<{ version: string }>> {
   const trip = await TripRepository.findByIdForUser(tripId, userId);
   if (!trip) return { success: false, error: "Trip not found" };
@@ -204,13 +237,17 @@ export async function getOfflineBundle(userId: string, tripId: string): Promise<
 
   const placeIds = new Set<string>(trip.legs.flatMap((l) => l.selectedPlaceIds));
   for (const day of itinerary?.days ?? []) for (const s of day.stops) if (s.placeId) placeIds.add(s.placeId);
+  for (const p of itinerary?.optionalPlaces ?? []) placeIds.add(p.placeId);
+  for (const leg of trip.legs) for (const id of [...leg.discoveryPoolIds.slice(0, 40), ...leg.marketPoolIds.slice(0, 8), ...leg.foodPoolIds.slice(0, 12)]) placeIds.add(id);
 
   const keys = await getOwnerApiKeysForTripDto(trip);
-  const [cached, routes, weather, safety] = await Promise.all([
+  const [cached, routes, weather, safety, review, people] = await Promise.all([
     PlacesService.getCachedPlaces([...placeIds]).catch(() => []),
     itinerary && keys.googleMaps ? getRoutesForDays(trip, itinerary.days, keys.googleMaps).catch(() => []) : Promise.resolve([]),
     getTripWeatherForTrip(trip).catch(() => []),
     Promise.all(safetyPoints(trip).map((p) => safetyNear(p.point, p.near, keys.googleMaps))).then((r) => r.flat()),
+    itinerary ? buildReview(trip, itinerary).catch(() => null) : Promise.resolve(null),
+    tripPeople(trip).catch(() => []),
   ]);
 
   const places: OfflinePlace[] = cached
@@ -227,6 +264,9 @@ export async function getOfflineBundle(userId: string, tripId: string): Promise<
       entryFee: p.entryFee,
       priceLevel: p.priceLevel,
       description: p.description,
+      photoName: p.photoName,
+      kind: placeKind(p),
+      minutes: visitMinutes(p, undefined, trip.travelStyle),
     }));
 
   const { discoveryPoolIds: _d, foodPoolIds: _f, marketPoolIds: _m, vehicleRentalSuggestions: _v, destinationBrief: _b, ...slimTrip } = trip;
@@ -238,6 +278,8 @@ export async function getOfflineBundle(userId: string, tripId: string): Promise<
       generatedAt: new Date().toISOString(),
       trip: slimTrip,
       itinerary,
+      review,
+      people,
       places,
       routes,
       weather,

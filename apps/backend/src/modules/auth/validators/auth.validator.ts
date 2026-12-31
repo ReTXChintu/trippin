@@ -1,5 +1,6 @@
 import { AI_MODEL_ID_PATTERN } from "@/constants/ai";
 import { z } from "zod";
+import { NOTIFICATION_VOICES } from "@/types";
 
 /** The Android app's sign-in: the ID token flutter_appauth got from the identity server. */
 export const oidcMobileSchema = z.object({
@@ -10,6 +11,10 @@ export const profileSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   avatar: z.string().url("Must be a valid URL").optional().or(z.literal("")),
 });
+
+export const notificationSettingsSchema = z
+  .object({ voice: z.enum(NOTIFICATION_VOICES).optional(), crewPush: z.boolean().optional() })
+  .refine((v) => v.voice !== undefined || v.crewPush !== undefined, "Nothing to change");
 
 export const apiKeysSchema = z.object({
   openaiApiKey: z.string().optional(),

@@ -35,6 +35,8 @@ export interface IItineraryStop {
   travelDistanceKm?: number;
   cost?: number;
   status?: "done" | "skipped";
+  autoPicked?: boolean;
+  forSunset?: boolean;
 }
 
 export interface IItineraryDay {
@@ -46,6 +48,7 @@ export interface IItineraryDay {
   dayType?: "sightseeing" | "transfer" | "free";
   transferLabel?: string;
   dressCode?: string;
+  startTime?: string;
 }
 
 export interface IOptionalItineraryPlace {
@@ -135,6 +138,8 @@ const ItineraryStopSchema = new Schema<IItineraryStop>(
     travelDistanceKm: { type: Number },
     cost: { type: Number, min: 0 },
     status: { type: String, enum: ["done", "skipped"] },
+    autoPicked: { type: Boolean },
+    forSunset: { type: Boolean },
   },
   { _id: false },
 );
@@ -149,6 +154,7 @@ const ItineraryDaySchema = new Schema<IItineraryDay>(
     dayType: { type: String, enum: ["sightseeing", "transfer", "free"] },
     transferLabel: { type: String },
     dressCode: { type: String },
+    startTime: { type: String },
   },
   { _id: false },
 );

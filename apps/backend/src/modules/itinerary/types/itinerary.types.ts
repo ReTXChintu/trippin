@@ -43,6 +43,10 @@ export interface ItineraryStop {
   cost?: number;
   /** Set while travelling: finished or skipped stops keep their times; the rest re-plan around them. */
   status?: StopStatus;
+  /** The planner chose this restaurant; it may change it when the day changes. */
+  autoPicked?: boolean;
+  /** Timed so you're here as the sun goes down. */
+  forSunset?: boolean;
 }
 
 export type StopStatus = "done" | "skipped";
@@ -59,6 +63,8 @@ export interface ItineraryDay {
   transferLabel?: string;
   /** Suggested outfit/clothing for the day's activities and photo ops — AI-generated only. */
   dressCode?: string;
+  /** HH:mm — start this day at another time than the trip's usual start. */
+  startTime?: string;
 }
 
 /** A selected place that couldn't be scheduled onto any day — kept visible with a reason instead

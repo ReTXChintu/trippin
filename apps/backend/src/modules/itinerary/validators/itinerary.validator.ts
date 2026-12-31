@@ -102,6 +102,8 @@ const itineraryStopSchema = z.object({
   travelDistanceKm: z.number().optional(),
   cost: z.number().optional(),
   status: z.enum(["done", "skipped"]).optional(),
+  autoPicked: z.boolean().optional(),
+  forSunset: z.boolean().optional(),
 });
 
 const itineraryDaySchema = z.object({
@@ -113,6 +115,7 @@ const itineraryDaySchema = z.object({
   dayType: z.enum(["sightseeing", "transfer", "free"]).optional(),
   transferLabel: z.string().optional(),
   dressCode: z.string().optional(),
+  startTime: timeStringSchema.optional(),
 });
 
 export const applyMergedDaysSchema = z.object({
@@ -180,6 +183,39 @@ export const mealSuggestionsSchema = z.object({
   stopId: z.string().min(1),
 });
 
+const dayChangeSchema = z.enum(["order", "later", "drive", "easy", "beach", "cheap"]);
+
+export const previewDayChangeSchema = z.object({
+  tripId: z.string().min(1),
+  dayNumber: z.coerce.number().int().min(1),
+  change: dayChangeSchema,
+});
+
+export const changeDaySchema = previewDayChangeSchema;
+
+export const fitsSchema = z.object({
+  tripId: z.string().min(1),
+  stopId: z.string().min(1).optional(),
+  placeId: z.string().min(1).optional(),
+  /** A stop on the plan: answers with what could go in its place that day. */
+  insteadOf: z.string().min(1).optional(),
+});
+
+/** One sight for another, on the same day. The new one goes where it suits the day best. */
+export const swapStopSchema = z.object({
+  tripId: z.string().min(1),
+  dayNumber: z.number().int().min(1),
+  stopId: z.string().min(1),
+  placeId: z.string().min(1),
+});
+
+export const setDayStartSchema = z.object({
+  tripId: z.string().min(1),
+  dayNumber: z.number().int().min(1),
+  /** HH:mm; null goes back to the trip's usual start. */
+  time: timeStringSchema.nullable(),
+});
+
 export const setStopStatusSchema = z.object({
   tripId: z.string().min(1),
   dayNumber: z.number().int().min(1),
@@ -196,6 +232,13 @@ export const aiEditPlanSchema = z.object({
 export const replanFromNowSchema = z.object({
   tripId: z.string().min(1),
   dayNumber: z.number().int().min(1),
-  /** HH:mm — the traveller's current local time at the destination. */
+  /** HH:mm — when they set off, in local time at the destination. */
   time: timeStringSchema,
+  /** The next stop; what comes before it is behind them. */
+  fromStopId: z.string().min(1).optional(),
+  /** A stop to leave out while at it. */
+  skipStopId: z.string().min(1).optional(),
 });
+
+/** The same as a question: the values come from the address. */
+export const latePreviewSchema = replanFromNowSchema.extend({ dayNumber: z.coerce.number().int().min(1) });

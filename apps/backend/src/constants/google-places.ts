@@ -13,7 +13,8 @@ export const PLACES_SEARCH_FIELD_MASK = [
   "places.regularOpeningHours",
 ].join(",");
 
-/** Nearby restaurant / hotel searches also want one photo reference per result for cards. */
+/** The same with a photo reference per result, for cards. Photos sit in a lower SKU than the rating and
+ * hours already asked for, so this costs nothing extra. */
 export const PLACES_NEARBY_FIELD_MASK = [PLACES_SEARCH_FIELD_MASK, "places.photos"].join(",");
 
 export const PLACE_DETAILS_FIELD_MASK = [

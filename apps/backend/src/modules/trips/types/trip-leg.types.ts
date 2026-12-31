@@ -48,6 +48,9 @@ export interface TripLeg {
   placeAreas?: Record<string, string>;
   startDate: string;
   endDate: string;
+  /** The day you move on: the next city's first day, or the last day of the trip. Worked out by
+   * `getEffectiveLegs`, never stored. */
+  leaveDate?: string;
   /** HH:mm — when you reach this leg (first sightseeing day only). */
   arrivalTime?: string;
   /** HH:mm — when you leave on leg.endDate. Morning checkout skips sightseeing that day. */

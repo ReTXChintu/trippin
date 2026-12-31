@@ -1,3 +1,4 @@
+import type { NotificationVoice } from "@/types";
 import { connectDB } from "@/lib/mongodb";
 import { User, type IUserDocument } from "@/models/User";
 import type { UserPreferences } from "@/types";
@@ -62,6 +63,12 @@ export class UserRepository {
   ): Promise<IUserDocument | null> {
     await connectDB();
     return User.findByIdAndUpdate(id, data, { returnDocument: "after" });
+  }
+
+  static async updateNotificationSettings(id: string, data: { voice?: NotificationVoice; crewPush?: boolean }): Promise<IUserDocument | null> {
+    await connectDB();
+    const set = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined).map(([k, v]) => [`preferences.${k}`, v]));
+    return User.findByIdAndUpdate(id, { $set: set }, { returnDocument: "after" });
   }
 
   static async updateApiKeys(

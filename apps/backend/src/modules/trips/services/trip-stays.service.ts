@@ -12,7 +12,7 @@ import { mapSearchResultToPlace } from "@/modules/places/utils/google-places.map
 import { buildPlacePhotoProxyUrl } from "@/modules/places/utils/photo.utils";
 import { retimeLegDaysAfterTripChange } from "@/modules/itinerary/services/itinerary.service";
 import { tripStaySchema } from "@/modules/trips/validators/trip.validator";
-import { getLegStartPoint } from "@/modules/trips/utils/trip-leg.utils";
+import { getEffectiveLegs, getLegStartPoint } from "@/modules/trips/utils/trip-leg.utils";
 import { getUncoveredNights, syncLegacyHotelFields } from "@/modules/trips/utils/stay.utils";
 import type { Trip } from "@/modules/trips/types/trip.types";
 import type { TripLeg, TripStay } from "@/modules/trips/types/trip-leg.types";
@@ -69,7 +69,7 @@ export async function updateLegStays(
 
   return {
     success: true,
-    data: { trip: updated, uncoveredNights: getUncoveredNights(nextLeg) },
+    data: { trip: updated, uncoveredNights: getUncoveredNights(getEffectiveLegs(updated).find((l) => l.id === legId) ?? nextLeg) },
     message: "Stays saved.",
   };
 }
@@ -134,7 +134,8 @@ function locationScore(avgMinutes: number): number {
 
 function firstUncoveredRange(leg: TripLeg): { checkIn: string; checkOut: string } {
   const nights = getUncoveredNights(leg);
-  if (nights.length === 0) return { checkIn: leg.startDate, checkOut: leg.endDate > leg.startDate ? leg.endDate : addDays(leg.startDate, 1) };
+  const leaves = leg.leaveDate ?? leg.endDate;
+  if (nights.length === 0) return { checkIn: leg.startDate, checkOut: leaves > leg.startDate ? leaves : addDays(leg.startDate, 1) };
   let end = nights[0];
   for (const night of nights.slice(1)) {
     if (night !== addDays(end, 1)) break;
@@ -155,7 +156,7 @@ export async function searchHotelsForLeg(
 
   const trip = await TripRepository.findByIdForUser(tripId, userId);
   if (!trip) return { success: false, error: "Trip not found" };
-  const leg = trip.legs.find((l) => l.id === legId);
+  const leg = getEffectiveLegs(trip).find((l) => l.id === legId);
   if (!leg) return { success: false, error: "Trip leg not found" };
 
   try {

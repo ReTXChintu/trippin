@@ -40,7 +40,8 @@ const INTERCITY_SPEED_KMH: Record<TransportationMode, number> = {
   "Public Transport": 50,
 };
 
-const INTERCITY_THRESHOLD_KM = 30;
+/** A long hop crosses the city first, then takes the highway. */
+const CITY_PART_KM = 10;
 
 /** Roads are never straight lines — scale great-circle distance to a typical road distance. */
 const ROAD_DETOUR_FACTOR = 1.3;
@@ -55,8 +56,8 @@ export function estimateTravelMinutes(
   mode: TransportationMode,
 ): number {
   const km = estimateRoadKm(from, to);
-  const speed = km > INTERCITY_THRESHOLD_KM ? INTERCITY_SPEED_KMH[mode] : MODE_SPEED_KMH[mode];
-  const minutes = (km / speed) * 60;
+  const minutes =
+    (Math.min(km, CITY_PART_KM) / MODE_SPEED_KMH[mode] + Math.max(0, km - CITY_PART_KM) / INTERCITY_SPEED_KMH[mode]) * 60;
   return Math.max(5, Math.round(minutes));
 }
 

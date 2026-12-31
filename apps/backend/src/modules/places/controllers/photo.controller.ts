@@ -8,6 +8,7 @@ import {
   getUserApiKeys,
 } from "@/lib/services/trip-api-keys.service";
 import { sendError } from "@/lib/response";
+import { TripRepository } from "@/repositories/trip.repository";
 
 export async function getPhoto(req: Request, res: Response) {
   const photoName = req.query.name as string | undefined;
@@ -29,6 +30,8 @@ export async function getPhoto(req: Request, res: Response) {
       return res.send(cached.data);
     }
 
+    // A trip's photos are paid for by its owner, so only people on the trip may ask for them.
+    if (tripId && !(await TripRepository.getRole(tripId, req.user!.sub))) return sendError(res, "Trip not found", 404);
     const keys = tripId ? await getOwnerApiKeysForTrip(tripId) : await getUserApiKeys(req.user!.sub);
     assertGoogleMapsKey(keys, tripId ? "trip" : "profile");
 

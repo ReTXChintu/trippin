@@ -13,6 +13,9 @@ import {
   act as actItinerary,
   getRoutes as getItineraryRoutes,
   mealSuggestions as getMealSuggestions,
+  fits as getItineraryFits,
+  changePreview as getItineraryChangePreview,
+  latePreview as getItineraryLatePreview,
 } from "@/modules/itinerary/controllers/itinerary.controller";
 
 const router = Router();
@@ -65,6 +68,9 @@ router.get("/:id/itinerary", getItinerary);
 router.post("/:id/itinerary", actItinerary);
 router.get("/:id/itinerary/routes", getItineraryRoutes);
 router.get("/:id/itinerary/meal-suggestions", getMealSuggestions);
+router.get("/:id/itinerary/fits", getItineraryFits);
+router.get("/:id/itinerary/change-preview", getItineraryChangePreview);
+router.get("/:id/itinerary/late-preview", getItineraryLatePreview);
 
 router.post("/:id/bookings", logistics.createBooking);
 router.put("/:id/bookings/:bookingId", logistics.editBooking);
