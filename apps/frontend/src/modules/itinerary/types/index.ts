@@ -13,3 +13,4 @@ export type {
   UpdateItineraryStopsInput,
 } from "./itinerary.types";
 export type { VisitIntel, HypeLevel } from "./visit-intel.types";
+export type * from "./review.types";

@@ -1,5 +1,5 @@
-import { NewTripPageContent } from "@/modules/trips/components/NewTripPageContent";
+import { NewTripPage as NewTrip } from "@/modules/trips/components/create/NewTripPage";
 
 export function NewTripPage() {
-  return <NewTripPageContent />;
+  return <NewTrip />;
 }

@@ -1,25 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="pop">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#F4F2EC" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F1FAF6" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
-      content="Trippin' — one calm place to plan the whole trip: places, stays, a day-by-day plan on a map, bookings and budget."
+      content="Trippin: one place to plan the whole trip. Places, stays, a day-by-day plan on a map, bookings and budget."
     />
-    <title>Trippin' — plan the whole trip</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <title>Trippin, plan the whole trip</title>
+    <link rel="preload" href="/fonts/PlusJakartaSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/PlusJakartaSans-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // The chosen look, before anything is drawn (src/lib/look.ts keeps it).
+      try {
+        var look = localStorage.getItem("trippin.look");
+        if (look === "night" || look === "clean") document.documentElement.dataset.look = look;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

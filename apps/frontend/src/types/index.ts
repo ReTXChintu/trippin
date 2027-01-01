@@ -13,7 +13,13 @@ export interface UserPreferences {
   defaultTravelStyle?: TravelStyle;
   defaultTransportation?: TransportationMode;
   interests?: string[];
+  /** How Trippin talks in notifications. */
+  voice?: Voice;
+  /** News from the crew as notifications on the phone; on unless switched off. */
+  crewPush?: boolean;
 }
+
+export type Voice = "mix" | "cheeky" | "hinglish" | "coach";
 
 export interface IUser {
   id: string;

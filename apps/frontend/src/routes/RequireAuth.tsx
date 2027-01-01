@@ -1,18 +1,22 @@
-import { Center } from "@chakra-ui/react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
-import { LoadingState } from "@/components/ui/LoadingState";
+import { Btn, Loading, Nothing } from "@/components/ui/kit";
 
 export function RequireAuth() {
   const user = useAuthStore((s) => s.user);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const unreachable = useAuthStore((s) => s.unreachable);
   const location = useLocation();
 
   if (isLoading) {
+    return <Loading minH="100dvh" />;
+  }
+
+  if (unreachable) {
     return (
-      <Center minH="100vh">
-        <LoadingState />
-      </Center>
+      <Nothing icon="wifioff" title="Couldn’t reach Trippin" minH="100dvh" justify="center" action={<Btn onClick={() => window.location.reload()}>Try again</Btn>}>
+        Check your connection, and try once more.
+      </Nothing>
     );
   }
 

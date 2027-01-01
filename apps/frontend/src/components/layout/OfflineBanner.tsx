@@ -1,31 +1,15 @@
-import { Flex, Icon, Text } from "@chakra-ui/react";
-import { FiWifiOff } from "react-icons/fi";
+import { Flex, Text } from "@chakra-ui/react";
 import { useOnlineStatus } from "@/components/states/useOnlineStatus";
+import { TIcon } from "@/components/ui/icons";
 
-/** Shown while the device is offline: the app keeps working from the last copy it saw. */
+/** Shown while there's no connection: the pages still open from the last copy they saw. */
 export function OfflineBanner() {
   const online = useOnlineStatus();
   if (online) return null;
   return (
-    <Flex
-      role="status"
-      align="center"
-      justify="center"
-      gap={2}
-      minH="34px"
-      px={4}
-      py={1.5}
-      bg="warnSoft"
-      color="warn"
-      fontSize="13px"
-      fontWeight={600}
-      textAlign="center"
-      position="sticky"
-      top={0}
-      zIndex={1500}
-    >
-      <Icon as={FiWifiOff} boxSize="16px" flexShrink={0} />
-      <Text>You're offline — showing saved data. Changes need a connection, so editing is paused.</Text>
+    <Flex role="status" align="center" justify="center" gap="8px" minH="36px" px="16px" py="6px" bg="warnSoft" color="warn" fontSize="13px" fontWeight={600}>
+      <TIcon name="wifioff" size={17} />
+      <Text>No connection. This is what you saw last, and changes have to wait.</Text>
     </Flex>
   );
 }

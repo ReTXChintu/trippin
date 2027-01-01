@@ -1,11 +1,11 @@
 /**
- * Drag board: a tray of places on the left and one column per day. Drag a place onto a day, reorder a
- * day, move a stop to another day, or drag it back to the tray to unschedule it. Purely presentational
- * — the parent turns each drop (`onMove`) into whatever it means (a server action on the Plan tab, a
- * local merge on the Compare page). Shows the move straight away and holds it until `onMove` settles.
+ * A board to drag places about: what isn't on a day at the side, one column per day. Drag a place
+ * onto a day, reorder a day, move a stop to another day, or drop it back at the side. It shows the
+ * move straight away and holds it until `onMove` settles.
  */
 import {
   closestCorners,
+  type CollisionDetection,
   DndContext,
   type DragEndEvent,
   type DragOverEvent,
@@ -13,6 +13,7 @@ import {
   type DragStartEvent,
   KeyboardSensor,
   PointerSensor,
+  pointerWithin,
   TouchSensor,
   useDroppable,
   useSensor,
@@ -20,11 +21,13 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Box, Flex, HStack, Icon, Input, InputGroup, InputLeftElement, Spinner, Text } from "@chakra-ui/react";
-import { type ReactNode, useMemo, useState } from "react";
-import { LuGripVertical, LuInbox, LuLock, LuSearch, LuTrainFront } from "react-icons/lu";
-import { DayBadge, WarnDot } from "@/components/ui";
-import { categoryIcon } from "@/components/ui/plan.utils";
+import { Box, Flex, Spinner, Text } from "@chakra-ui/react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { TIcon } from "@/components/ui/icons";
+import { Card, DayDisc, Disc, SearchBox, Sub, Tag, Title } from "@/components/ui/kit";
+import { placeLook } from "@/modules/places/utils/place-look";
+import { dragWords } from "@/utils/drag-words";
+import { clockOf } from "@/utils/words";
 
 export type BoardItemKind = "stop" | "meal" | "place";
 
@@ -33,15 +36,15 @@ export interface BoardItem {
   id: string;
   kind: BoardItemKind;
   title: string;
-  /** "10:53" — shown on scheduled stops. */
+  /** "10:53", on stops that have a time. */
   time?: string;
-  /** Second line: "Fort · 2 h 30". */
+  /** Second line: "Fort, 2 h 30 min". */
   subtitle?: string;
   category?: string;
-  /** City the place belongs to — columns of other cities dim while it's dragged. */
+  /** Its town: columns of other towns dim while it is dragged. */
   city?: string;
   locked?: boolean;
-  /** Small tag on the right ("AI", "Didn't fit"). */
+  /** A small word at the right: "Didn’t fit". */
   tag?: string;
   draggable: boolean;
 }
@@ -52,14 +55,13 @@ export interface BoardColumn {
   /** "Mon 5 Oct" */
   dateLabel: string;
   city?: string;
-  /** "4 stops · 10:53–21:02" */
+  /** "4 stops, yours" */
   summary?: string;
   items: BoardItem[];
   /** Travel days etc. can't take places. */
   droppable: boolean;
   /** Fixed marker above the items (e.g. "Travel to Udaipur"). */
   marker?: string;
-  warning?: boolean;
 }
 
 export interface BoardTray {
@@ -102,55 +104,38 @@ function ItemCard({ item, dragging, overlay }: { item: BoardItem; dragging?: boo
   return (
     <Flex
       align="center"
-      gap={2}
-      px={2.5}
-      py={2}
-      borderWidth="1px"
-      borderStyle={isMeal ? "dashed" : "solid"}
-      borderColor={overlay ? "ac" : "ln"}
-      borderRadius="md"
-      bg={isMeal ? "transparent" : "sf"}
-      boxShadow={overlay ? "raised" : undefined}
-      opacity={dragging ? 0.35 : 1}
-      cursor={item.draggable ? "grab" : "default"}
+      gap="9px"
+      p="8px"
+      minH="52px"
       minW={0}
+      borderRadius="14px"
+      borderWidth="1px"
+      borderColor={overlay ? "ac" : "ln"}
+      bg={isMeal ? "transparent" : "sf"}
+      boxShadow={overlay ? "ds2" : undefined}
+      opacity={dragging ? 0.35 : 1}
+      cursor={item.draggable ? (overlay ? "grabbing" : "grab") : "default"}
     >
-      {item.draggable && <Icon as={LuGripVertical} boxSize="14px" color="tx3" flexShrink={0} />}
-      <Flex
-        w="28px"
-        h="28px"
-        borderRadius="8px"
-        bg={isMeal ? "sunk" : "acSoft"}
-        color={isMeal ? "tx3" : "ac"}
-        align="center"
-        justify="center"
-        flexShrink={0}
-      >
-        <Icon as={categoryIcon(item.category, isMeal ? "meal" : undefined)} boxSize="14px" />
-      </Flex>
+      <Disc icon={isMeal ? "eat" : placeLook({ category: item.category, name: item.title }).icon} size={32} />
       <Box flex={1} minW={0}>
-        <HStack spacing={1.5} minW={0}>
-          {item.time && (
-            <Text fontSize="12px" fontWeight={600} color="tx3" flexShrink={0} sx={{ fontVariantNumeric: "tabular-nums" }}>
-              {item.time}
-            </Text>
-          )}
-          <Text fontSize="13px" fontWeight={isMeal ? 500 : 600} color={isMeal ? "tx3" : "tx"} noOfLines={1}>
+        <Flex align="center" gap="5px" minW={0}>
+          <Text fontSize="13.5px" lineHeight={1.3} fontWeight={isMeal ? 600 : 700} noOfLines={2}>
             {item.title}
           </Text>
-          {item.locked && <Icon as={LuLock} boxSize="12px" color="ac" flexShrink={0} aria-label="Locked" />}
-        </HStack>
-        {item.subtitle && (
-          <Text fontSize="12px" color="tx3" noOfLines={1}>
-            {item.subtitle}
-          </Text>
+          {item.locked && <TIcon name="lock" size={14} color="ac" role="img" aria-label="Kept where it is" />}
+        </Flex>
+        {(item.time || item.subtitle) && (
+          <Sub fontSize="12px" noOfLines={1} className="num">
+            {[clockOf(item.time), item.subtitle].filter(Boolean).join(", ")}
+          </Sub>
+        )}
+        {item.tag && (
+          <Tag tone="soft" mt="4px" minH="20px">
+            {item.tag}
+          </Tag>
         )}
       </Box>
-      {item.tag && (
-        <Text fontSize="11px" fontWeight={600} color="ac" bg="acSoft" px={1.5} borderRadius="full" flexShrink={0}>
-          {item.tag}
-        </Text>
-      )}
+      {item.draggable && <TIcon name="grip" size={18} color="tx3" />}
     </Flex>
   );
 }
@@ -164,7 +149,10 @@ function SortableCard({ item, disabled }: { item: BoardItem; disabled: boolean }
       {...attributes}
       {...listeners}
       aria-roledescription={item.draggable ? "Draggable place" : undefined}
-      aria-label={item.draggable ? `${item.title} — press space to pick up` : item.title}
+      aria-label={item.draggable ? `${item.title}. Press space to pick it up` : item.title}
+      borderRadius="14px"
+      sx={{ touchAction: item.draggable ? "manipulation" : undefined }}
+      _focusVisible={{ outline: "3px solid var(--p)", outlineOffset: "2px" }}
     >
       <ItemCard item={item} dragging={isDragging} />
     </Box>
@@ -177,10 +165,10 @@ function DropArea({ id, children, enabled, highlight, ...rest }: { id: string; c
     <Flex
       ref={setNodeRef}
       direction="column"
-      gap={1.5}
-      p={2}
+      gap="7px"
+      p="8px"
       minH="96px"
-      borderRadius="lg"
+      borderRadius="16px"
       bg={isOver && enabled ? "acSoft" : highlight ? "sunk" : "transparent"}
       outline={isOver && enabled ? "2px dashed" : undefined}
       outlineColor="ac"
@@ -227,6 +215,25 @@ export function PlanBoard({ tray, columns, onMove, readOnly, header }: PlanBoard
 
   const findContainer = (id: string) => (id in containers ? id : Object.keys(containers).find((k) => containers[k].includes(id)));
 
+  // A place that changes day changes the height of both columns. Measured at once, it can land back
+  // on the first day, and round again without end: so each change of day settles for a frame.
+  const settling = useRef(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      settling.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [override]);
+
+  /** The day under the pointer, then the nearest place in it. Without a pointer, the nearest of all. */
+  const collide: CollisionDetection = (args) => {
+    if (settling.current) return [{ id: args.active.id }];
+    const box = args.pointerCoordinates ? pointerWithin(args).map((hit) => findContainer(String(hit.id))).find(Boolean) : undefined;
+    if (!box) return closestCorners(args);
+    const inside = closestCorners({ ...args, droppableContainers: args.droppableContainers.filter((d) => findContainer(String(d.id)) === box) });
+    return inside.length ? inside : [{ id: box }];
+  };
+
   const active = activeId ? itemsById.get(activeId) : undefined;
 
   const onDragStart = ({ active: a }: DragStartEvent) => {
@@ -245,6 +252,7 @@ export function PlanBoard({ tray, columns, onMove, readOnly, header }: PlanBoard
     const from = findContainer(id);
     const to = findContainer(overId);
     if (!from || !to || from === to || !droppable(to)) return;
+    settling.current = true;
     setOverride((prev) => {
       const cur = prev ?? containers;
       const toItems = cur[to];
@@ -298,6 +306,12 @@ export function PlanBoard({ tray, columns, onMove, readOnly, header }: PlanBoard
     }
   };
 
+  const nameOf = (id: string) => {
+    if (id === TRAY) return tray.title;
+    const col = columns.find((c) => colId(c.key) === id);
+    return col ? `day ${col.dayNumber}` : itemsById.get(id)?.title;
+  };
+
   const trayIds = containers[TRAY].filter((id) => {
     if (!query.trim()) return true;
     const item = itemsById.get(id);
@@ -305,64 +319,48 @@ export function PlanBoard({ tray, columns, onMove, readOnly, header }: PlanBoard
   });
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={reset}>
+    <DndContext accessibility={dragWords(nameOf)} sensors={sensors} collisionDetection={collide} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={reset}>
       {(header || saving) && (
-        <HStack mb={3} spacing={2} minH="20px">
+        <Flex mb="12px" gap="10px" align="center" minH="20px">
           <Box flex={1}>{header}</Box>
           {saving && (
-            <HStack spacing={1.5} fontSize="12px" color="tx3" flexShrink={0}>
+            <Flex role="status" align="center" gap="7px" fontSize="13px" fontWeight={600} color="tx2" flexShrink={0}>
               <Spinner size="xs" />
-              <Text>Saving…</Text>
-            </HStack>
+              Saving
+            </Flex>
           )}
-        </HStack>
+        </Flex>
       )}
-      <Flex direction={{ base: "column", lg: "row" }} gap={4} align="stretch" minW={0}>
-        {/* Tray */}
-        <Flex
-          role="region"
+      <Flex direction={{ base: "column", lg: "row" }} gap="14px" align="stretch" minW={0}>
+        <Card
+          as="section"
           aria-label={tray.title}
-          direction="column"
-          w={{ base: "full", lg: "280px" }}
+          display="flex"
+          flexDirection="column"
+          w={{ base: "full", lg: "290px" }}
           flexShrink={0}
-          bg="sf"
-          borderWidth="1px"
-          borderColor="ln"
-          borderRadius="xl"
-          maxH={{ base: "320px", lg: "calc(100vh - 220px)" }}
+          maxH={{ base: "340px", lg: "calc(100vh - 180px)" }}
           position={{ lg: "sticky" }}
-          top={{ lg: "140px" }}
+          top={{ lg: "84px" }}
           alignSelf="flex-start"
         >
-          <Box px={3} pt={3} pb={2}>
-            <HStack justify="space-between">
-              <Text fontWeight={600}>{tray.title}</Text>
-              <Text fontSize="12px" color="tx3">
-                {containers[TRAY].length}
-              </Text>
-            </HStack>
-            {tray.hint && (
-              <Text fontSize="12px" color="tx3" mt={0.5}>
-                {tray.hint}
-              </Text>
-            )}
-            {tray.items.length > 6 && (
-              <InputGroup size="sm" mt={2}>
-                <InputLeftElement pointerEvents="none">
-                  <Icon as={LuSearch} color="tx3" />
-                </InputLeftElement>
-                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter places" aria-label="Filter places" borderRadius="md" />
-              </InputGroup>
-            )}
+          <Box px="14px" pt="14px" pb="6px">
+            <Flex align="center" justify="space-between" gap="10px">
+              <Title as="h3" size={17}>
+                {tray.title}
+              </Title>
+              <Tag>{containers[TRAY].length}</Tag>
+            </Flex>
+            {tray.hint && <Sub mt="3px">{tray.hint}</Sub>}
+            {tray.items.length > 6 && <SearchBox mt="10px" value={query} onChange={setQuery} label="Find a place" />}
           </Box>
           <Box overflowY="auto" flex={1} minH={0}>
             <SortableContext id={TRAY} items={trayIds} strategy={verticalListSortingStrategy}>
               <DropArea id={TRAY} enabled={tray.acceptsDrop} highlight={Boolean(active) && active?.kind === "stop" && tray.acceptsDrop}>
                 {trayIds.length === 0 ? (
-                  <Flex direction="column" align="center" justify="center" gap={1.5} py={6} color="tx3" textAlign="center">
-                    <Icon as={LuInbox} boxSize="20px" />
-                    <Text fontSize="12px">{active?.kind === "stop" && tray.acceptsDrop ? "Drop here to unschedule" : (tray.emptyText ?? "Everything is on a day.")}</Text>
-                  </Flex>
+                  <Sub textAlign="center" py="20px" px="10px">
+                    {active?.kind === "stop" && tray.acceptsDrop ? "Drop it here to take it off its day" : query.trim() ? "Nothing by that name." : (tray.emptyText ?? "Everything is on a day.")}
+                  </Sub>
                 ) : (
                   trayIds.map((id) => {
                     const item = itemsById.get(id);
@@ -372,68 +370,59 @@ export function PlanBoard({ tray, columns, onMove, readOnly, header }: PlanBoard
               </DropArea>
             </SortableContext>
           </Box>
-        </Flex>
+        </Card>
 
-        {/* Day columns */}
-        <Box flex={1} minW={0}>
-          <Flex gap={3} overflowX="auto" pb={3} align="flex-start" sx={{ scrollSnapType: { base: "x mandatory", lg: "none" } }}>
-            {columns.map((col) => {
-              const ids = containers[colId(col.key)] ?? [];
-              const dim = Boolean(active?.city && col.city && active.city !== col.city);
-              return (
-                <Flex
-                  key={col.key}
-                  role="group"
-                  aria-label={`Day ${col.dayNumber}, ${col.dateLabel}`}
-                  direction="column"
-                  w={{ base: "82vw", sm: "260px" }}
-                  flexShrink={0}
-                  bg="sf"
-                  borderWidth="1px"
-                  borderColor="ln"
-                  borderRadius="xl"
-                  opacity={active && (!col.droppable || dim) ? 0.55 : 1}
-                  transition="opacity .15s"
-                  sx={{ scrollSnapAlign: "start" }}
-                >
-                  <HStack spacing={2.5} px={3} pt={3} pb={2} align="center">
-                    <DayBadge dayNumber={col.dayNumber} size={32} />
-                    <Box minW={0} flex={1}>
-                      <HStack spacing={1.5}>
-                        <Text fontWeight={600} fontSize="14px" noOfLines={1}>
-                          {col.dateLabel}
-                        </Text>
-                        {col.warning && <WarnDot />}
-                      </HStack>
-                      <Text fontSize="12px" color="tx3" noOfLines={1}>
-                        {[col.city, col.summary].filter(Boolean).join(" · ")}
-                      </Text>
-                    </Box>
-                  </HStack>
-                  {col.marker && (
-                    <HStack mx={3} mb={1} spacing={1.5} fontSize="12px" color="tx3">
-                      <Icon as={LuTrainFront} boxSize="13px" />
-                      <Text noOfLines={1}>{col.marker}</Text>
-                    </HStack>
-                  )}
-                  <SortableContext id={colId(col.key)} items={ids} strategy={verticalListSortingStrategy}>
-                    <DropArea id={colId(col.key)} enabled={col.droppable && !readOnly} highlight={false}>
-                      {ids.length === 0 && (
-                        <Flex align="center" justify="center" minH="72px" borderWidth="1px" borderStyle="dashed" borderColor="ln" borderRadius="md" color="tx3" fontSize="12px" textAlign="center" px={3}>
-                          {col.droppable ? "Drop places here" : "Travel day"}
-                        </Flex>
-                      )}
-                      {ids.map((id) => {
-                        const item = itemsById.get(id);
-                        return item ? <SortableCard key={id} item={item} disabled={Boolean(readOnly)} /> : null;
-                      })}
-                    </DropArea>
-                  </SortableContext>
+        <Flex flex={1} minW={0} gap="12px" overflowX="auto" pb="12px" align="flex-start" sx={{ scrollSnapType: { base: "x mandatory", lg: "none" } }}>
+          {columns.map((col) => {
+            const ids = containers[colId(col.key)] ?? [];
+            const dim = Boolean(active?.city && col.city && active.city !== col.city);
+            return (
+              <Card
+                key={col.key}
+                as="section"
+                aria-label={`Day ${col.dayNumber}, ${col.dateLabel}`}
+                w={{ base: "82vw", sm: "270px" }}
+                flexShrink={0}
+                opacity={active && (!col.droppable || dim) ? 0.55 : 1}
+                transition="opacity .15s"
+                sx={{ scrollSnapAlign: "start" }}
+              >
+                <Flex align="center" gap="10px" px="12px" pt="12px" pb="4px">
+                  <DayDisc day={col.dayNumber} size={32} />
+                  <Box minW={0} flex={1}>
+                    <Text fontWeight={800} fontSize="14.5px" lineHeight={1.3} noOfLines={1}>
+                      {col.dateLabel}
+                    </Text>
+                    <Sub fontSize="12px" noOfLines={1}>
+                      {[col.city, col.summary].filter(Boolean).join(", ")}
+                    </Sub>
+                  </Box>
                 </Flex>
-              );
-            })}
-          </Flex>
-        </Box>
+                {col.marker && (
+                  <Flex mx="12px" mt="4px" align="center" gap="6px" color="tx2">
+                    <TIcon name="cab" size={15} />
+                    <Sub fontSize="12px" noOfLines={1}>
+                      {col.marker}
+                    </Sub>
+                  </Flex>
+                )}
+                <SortableContext id={colId(col.key)} items={ids} strategy={verticalListSortingStrategy}>
+                  <DropArea id={colId(col.key)} enabled={col.droppable && !readOnly} highlight={false}>
+                    {ids.length === 0 && (
+                      <Flex align="center" justify="center" minH="72px" px="12px" borderRadius="14px" bg="sf2" textAlign="center">
+                        <Sub>{col.droppable ? "Drop a place here" : "Travel day"}</Sub>
+                      </Flex>
+                    )}
+                    {ids.map((id) => {
+                      const item = itemsById.get(id);
+                      return item ? <SortableCard key={id} item={item} disabled={Boolean(readOnly)} /> : null;
+                    })}
+                  </DropArea>
+                </SortableContext>
+              </Card>
+            );
+          })}
+        </Flex>
       </Flex>
       <DragOverlay dropAnimation={null}>{active ? <ItemCard item={active} overlay /> : null}</DragOverlay>
     </DndContext>

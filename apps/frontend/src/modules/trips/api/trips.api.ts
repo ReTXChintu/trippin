@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
-import type { Trip, TripStats } from "@/modules/trips/types/trip.types";
+import type { Itinerary, PlanReview } from "@/modules/itinerary/types";
+import type { Trip } from "@/modules/trips/types/trip.types";
 import type { TripMembersData } from "@/modules/trips/types/trip-member.types";
 import type { TripStay } from "@/modules/trips/types/trip-leg.types";
 import type { CommentTarget, InviteLink, InvitePreview, TripComment } from "@/modules/trips/types/trip-collab.types";
@@ -37,11 +38,6 @@ export async function deleteTrip(id: string): Promise<void> {
   await api.delete(`/trips/${id}`);
 }
 
-export async function deleteTripLeg(tripId: string, legId: string): Promise<{ trip: Trip }> {
-  const res = await api.delete(`/trips/${tripId}/legs/${legId}`);
-  return res.data.data;
-}
-
 export async function archiveTrip(id: string): Promise<{ trip: Trip }> {
   const res = await api.post(`/trips/${id}/archive`);
   return res.data.data;
@@ -64,11 +60,6 @@ export async function unshareTrip(id: string): Promise<{ trip: Trip }> {
 
 export async function generateTripFromPrompt(prompt: string): Promise<{ trip: Trip; confidence: number; usedAi: boolean }> {
   const res = await api.post("/trips/generate-from-prompt", { prompt });
-  return res.data.data;
-}
-
-export async function getTripStats(): Promise<{ stats: TripStats; upcomingTrips: Trip[]; recentTrips: Trip[] }> {
-  const res = await api.get("/dashboard");
   return res.data.data;
 }
 
@@ -249,4 +240,35 @@ export async function addComment(
 
 export async function deleteComment(tripId: string, commentId: string): Promise<void> {
   await api.delete(`/trips/${tripId}/comments/${commentId}`);
+}
+
+/** What the phone keeps for offline use, and the one place that knows everything about a trip's
+ * places (their photo, what kind they are, hours) and people in a single answer. */
+export interface TripBundle {
+  itinerary?: Itinerary | null;
+  review?: PlanReview | null;
+  people?: { id: string; name: string; avatar?: string; role: "owner" | "editor" | "viewer" }[];
+  places: {
+    googlePlaceId: string;
+    name: string;
+    address?: string;
+    coordinates?: { lat: number; lng: number };
+    category?: string;
+    rating?: number;
+    userRatingCount?: number;
+    weekdayDescriptions?: string[];
+    entryFee?: string;
+    priceLevel?: string;
+    description?: string;
+    photoName?: string;
+    kind?: string;
+    minutes?: number;
+  }[];
+  safety?: { kind: "hospital" | "police" | "pharmacy"; name: string; coordinates: { lat: number; lng: number }; phone?: string; near: string; distanceKm: number }[];
+  emergencyNumbers?: { label: string; number: string }[];
+}
+
+export async function getTripBundle(tripId: string): Promise<TripBundle> {
+  const res = await api.get(`/trips/${tripId}/offline-bundle`);
+  return res.data.data;
 }

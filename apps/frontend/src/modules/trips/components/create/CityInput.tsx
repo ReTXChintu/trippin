@@ -1,17 +1,7 @@
-import {
-  Box,
-  Icon,
-  Input,
-  InputGroup,
-  InputLeftElement,
-  InputRightElement,
-  List,
-  ListItem,
-  Spinner,
-  Text,
-} from "@chakra-ui/react";
-import { useEffect, useRef, useState } from "react";
-import type { IconType } from "react-icons";
+import { Box, Flex, Input, List, ListItem, Spinner, Text } from "@chakra-ui/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { TIcon } from "@/components/ui/icons";
+import { Sub } from "@/components/ui/kit";
 import { searchCities, type CityMatch } from "@/modules/places/api/places.api";
 
 export interface CityValue {
@@ -24,18 +14,16 @@ export interface CityValue {
 
 const DEBOUNCE_MS = 250;
 
-/** Type a city, pick it from the list — country and region come with it. Works without a Maps key. */
+/** Type a town and pick it from the list: its country and region come with it. Needs no Maps key. */
 export function CityInput({
   value,
   onChange,
-  placeholder = "City — e.g. Kyoto",
+  placeholder = "Kyoto",
   autoFocus,
   isInvalid,
   size = "md",
-  icon,
-  dashed,
-  height,
-  ariaLabel = "City",
+  big,
+  ariaLabel = "Town",
   onPick,
   clearOnPick,
   onEnterText,
@@ -46,17 +34,14 @@ export function CityInput({
   autoFocus?: boolean;
   isInvalid?: boolean;
   size?: "sm" | "md";
-  /** Leading icon inside the field. */
-  icon?: IconType;
-  /** Dashed border — the "add another" field. */
-  dashed?: boolean;
-  height?: string;
+  /** A search box of its own, rather than a field in a form. */
+  big?: boolean;
   ariaLabel?: string;
   /** Called only when a city is chosen from the list. */
   onPick?: (value: CityValue) => void;
   /** Empty the field after a pick (used to add cities one after another). */
   clearOnPick?: boolean;
-  /** Enter with no list open — lets a typed name be used as is. */
+  /** Enter with no list open: lets a typed name be used as is. */
   onEnterText?: (text: string) => void;
 }) {
   const [query, setQuery] = useState(value.city);
@@ -66,10 +51,7 @@ export function CityInput({
   const [active, setActive] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const listBg = "sf";
-  const border = "ln";
-  const hover = "sunk";
-  const muted = "tx3";
+  const id = useId();
 
   useEffect(() => setQuery(value.city), [value.city]);
 
@@ -114,92 +96,87 @@ export function CityInput({
 
   return (
     <Box ref={box} position="relative" w="full">
-      <InputGroup size={size}>
-        {icon && (
-          <InputLeftElement pointerEvents="none" color="tx3" h={height}>
-            <Icon as={icon} boxSize="16px" />
-          </InputLeftElement>
-        )}
-        <Input
-          value={query}
-          h={height}
-          pl={icon ? "38px" : undefined}
-          borderStyle={dashed ? "dashed" : undefined}
-          autoFocus={autoFocus}
-          isInvalid={isInvalid}
-          placeholder={placeholder}
-          autoComplete="off"
-          aria-label={ariaLabel}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            // Typing a new name forgets the old pick until one is chosen (or typed in full).
-            onChange({ city: e.target.value, state: undefined, country: e.target.value === value.city ? value.country : "" });
-            search(e.target.value);
-          }}
-          onFocus={() => results.length > 0 && setOpen(true)}
-          onKeyDown={(e) => {
-            if (!open) {
-              if (e.key === "Enter" && onEnterText) {
-                e.preventDefault();
-                if (query.trim().length >= 2) onEnterText(query.trim());
-              }
-              return;
+      {big && (
+        <Flex position="absolute" left="16px" top={0} h="52px" align="center" color="tx2" pointerEvents="none" zIndex={1}>
+          <TIcon name="search" size={20} />
+        </Flex>
+      )}
+      <Input
+        size={big ? undefined : size}
+        value={query}
+        h={big ? "52px" : undefined}
+        pl={big ? "48px" : undefined}
+        pr={loading ? "40px" : undefined}
+        borderRadius={big ? "16px" : undefined}
+        autoFocus={autoFocus}
+        isInvalid={isInvalid}
+        placeholder={placeholder}
+        autoComplete="off"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={open ? `${id}-${active}` : undefined}
+        aria-autocomplete="list"
+        onChange={(e) => {
+          setQuery(e.target.value);
+          // Typing a new name forgets the old pick until one is chosen (or typed in full).
+          onChange({ city: e.target.value, state: undefined, country: e.target.value === value.city ? value.country : "" });
+          search(e.target.value);
+        }}
+        onFocus={() => results.length > 0 && setOpen(true)}
+        onKeyDown={(e) => {
+          if (!open) {
+            if (e.key === "Enter" && onEnterText) {
+              e.preventDefault();
+              if (query.trim().length >= 2) onEnterText(query.trim());
             }
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setActive((a) => Math.min(a + 1, results.length - 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              if (results[active]) pick(results[active]);
-            } else if (e.key === "Escape") setOpen(false);
-          }}
-        />
-        {loading && (
-          <InputRightElement h={height}>
-            <Spinner size="xs" />
-          </InputRightElement>
-        )}
-      </InputGroup>
+            return;
+          }
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, results.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (results[active]) pick(results[active]);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      {loading && (
+        <Flex position="absolute" right="12px" top={0} h="full" align="center">
+          <Spinner size="sm" />
+        </Flex>
+      )}
       {open && (
-        <List
-          position="absolute"
-          zIndex={20}
-          top="100%"
-          mt={1}
-          w="full"
-          bg={listBg}
-          borderWidth="1px"
-          borderColor={border}
-          borderRadius="md"
-          boxShadow="raised"
-          py={1}
-          role="listbox"
-        >
+        <List id={`${id}-list`} role="listbox" aria-label="Towns" position="absolute" zIndex={9} top="calc(100% + 6px)" w="full" p="6px" bg="sf" borderWidth="1px" borderColor="ln" borderRadius="18px" boxShadow="ds2" maxH="320px" overflowY="auto">
           {results.map((c, i) => (
             <ListItem
               key={`${c.name}-${c.state}-${c.country}-${c.lat}`}
-              px={3}
-              py={2}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              px="12px"
+              py="8px"
+              minH="48px"
+              borderRadius="13px"
               cursor="pointer"
-              bg={i === active ? hover : undefined}
-              _hover={{ bg: hover }}
+              bg={i === active ? "sunk" : undefined}
               onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 pick(c);
               }}
-              role="option"
-              aria-selected={i === active}
             >
-              <Text fontSize="sm" fontWeight="medium">
+              <Text fontSize="14.5px" fontWeight={700} lineHeight={1.3}>
                 {c.name}
               </Text>
-              <Text fontSize="xs" color={muted}>
-                {[c.state, c.country].filter(Boolean).join(", ")}
-              </Text>
+              <Sub>{[c.state, c.country].filter(Boolean).join(", ")}</Sub>
             </ListItem>
           ))}
         </List>

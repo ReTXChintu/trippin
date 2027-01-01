@@ -1,25 +1,18 @@
-import { useColorModeValue } from "@chakra-ui/react";
 import L from "leaflet";
-import { DAY_COLORS_DARK, DAY_COLORS_LIGHT } from "@/lib/theme";
 
-/** Leaflet draws raw HTML/SVG, so pins read the theme through CSS variables (they switch with the
- * colour mode); polylines need a resolved colour, which `useDayColor` provides. */
+/** Leaflet draws raw HTML and SVG, so pins and lines read the look's own variables. */
 export const V = {
-  surface: "var(--chakra-colors-sf)",
-  text: "var(--chakra-colors-tx)",
-  canvas: "var(--chakra-colors-bg)",
-  muted: "var(--chakra-colors-tx3)",
-  line: "var(--chakra-colors-ln)",
-  pinFg: "var(--chakra-colors-pin-fg)",
-  accent: "var(--chakra-colors-ac)",
+  surface: "var(--card)",
+  text: "var(--ink)",
+  canvas: "var(--bg)",
+  muted: "var(--sub)",
+  line: "var(--line)",
+  pinFg: "var(--dt)",
+  accent: "var(--p)",
 };
 
 export function dayVar(dayNumber: number): string {
-  return `var(--chakra-colors-day-${((Math.max(dayNumber, 1) - 1) % 8) + 1})`;
-}
-
-export function useDayColors(): string[] {
-  return useColorModeValue(DAY_COLORS_LIGHT, DAY_COLORS_DARK);
+  return `var(--d${((Math.max(dayNumber, 1) - 1) % 8) + 1})`;
 }
 
 const BED_SVG =
@@ -40,7 +33,7 @@ export function numberPin(label: string, color: string, state: PinState = "norma
         : "0 1px 2px rgba(24,25,29,.2), 0 2px 8px rgba(24,25,29,.15)";
   return L.divIcon({
     className: "",
-    html: `<div style="background:${color};color:${V.pinFg};width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 ${state === "selected" ? 14 : 12}px 'IBM Plex Sans',sans-serif;border:2px solid ${V.surface};box-shadow:${ring};font-variant-numeric:tabular-nums;opacity:${state === "dim" ? 0.45 : 1};transition:all .15s">${label}</div>`,
+    html: `<div style="background:${color};color:${V.pinFg};width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 ${state === "selected" ? 14 : 12}px 'Plus Jakarta Sans',sans-serif;border:2px solid ${V.surface};box-shadow:${ring};font-variant-numeric:tabular-nums;opacity:${state === "dim" ? 0.45 : 1};transition:all .15s">${label}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
@@ -49,7 +42,7 @@ export function numberPin(label: string, color: string, state: PinState = "norma
 
 export const stayPin = L.divIcon({
   className: "",
-  html: `<div style="background:${V.text};color:${V.canvas};width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:2px solid ${V.surface};box-shadow:0 1px 2px rgba(24,25,29,.2), 0 2px 8px rgba(24,25,29,.15)">${BED_SVG}</div>`,
+  html: `<div style="background:${V.text};color:${V.canvas};width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid ${V.surface};box-shadow:0 1px 2px rgba(24,25,29,.2), 0 2px 8px rgba(24,25,29,.15)">${BED_SVG}</div>`,
   iconSize: [28, 28],
   iconAnchor: [14, 14],
 });
@@ -58,20 +51,14 @@ export function mealPin(highlighted: boolean): L.DivIcon {
   const size = highlighted ? 30 : 24;
   return L.divIcon({
     className: "",
-    html: `<div style="background:${V.surface};color:${V.muted};width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid ${highlighted ? V.text : "var(--chakra-colors-ln2)"};box-shadow:0 1px 2px rgba(24,25,29,.15)">${FORK_SVG}</div>`,
+    html: `<div style="background:${V.surface};color:${V.muted};width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid ${highlighted ? V.text : "var(--line2)"};box-shadow:0 1px 2px rgba(24,25,29,.15)">${FORK_SVG}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
 }
 
 
-/** Map tiles in the suite's paper tones (dimmed in dark mode). Spread onto the Box that wraps a
- * MapContainer; the controls, popups, tooltips and attribution are styled globally in the theme. */
+/** Spread onto the Box around a MapContainer. The rest of the map's look is global, in the theme. */
 export const mapChromeSx = {
-  ".leaflet-container": { bg: "map.land", fontFamily: "body" },
-  ".leaflet-tile-pane": { filter: "saturate(.7) sepia(.12) brightness(1.02)" },
-  _dark: {
-    ".leaflet-tile-pane": { filter: "invert(1) hue-rotate(180deg) brightness(.82) contrast(.9) saturate(.45)" },
-  },
   ".leaflet-top.leaflet-right": { top: "4px", right: "4px" },
 } as const;

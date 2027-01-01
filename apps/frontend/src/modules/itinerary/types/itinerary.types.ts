@@ -40,6 +40,10 @@ export interface ItineraryStop {
   cost?: number;
   /** Set while travelling. */
   status?: StopStatus;
+  /** Timed to be here when the sun goes down. */
+  forSunset?: boolean;
+  /** The planner chose this place, not the traveller. */
+  autoPicked?: boolean;
 }
 
 export type StopStatus = "done" | "skipped";
@@ -55,6 +59,8 @@ export interface ItineraryDay {
   dayType?: ItineraryDayType;
   transferLabel?: string;
   dressCode?: string;
+  /** HH:mm: the day starts then instead of at the trip's usual time. */
+  startTime?: string;
 }
 
 export type ItineraryDayWithDistance = ItineraryDay & { distanceKm: number };

@@ -1,10 +1,6 @@
 import { Outlet } from "react-router-dom";
-import { AuthPageWrapper } from "@/components/layout/AuthPageWrapper";
 
+/** Pages for people who aren’t signed in yet. Each brings its own frame. */
 export function AuthLayout() {
-  return (
-    <AuthPageWrapper>
-      <Outlet />
-    </AuthPageWrapper>
-  );
+  return <Outlet />;
 }

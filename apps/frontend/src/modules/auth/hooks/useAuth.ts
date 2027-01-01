@@ -1,15 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import * as authApi from "@/modules/auth/api/auth.api";
-
-export function useProfileQuery(enabled: boolean) {
-  return useQuery({
-    queryKey: ["profile"],
-    queryFn: authApi.getProfile,
-    enabled,
-    retry: false,
-  });
-}
 
 export function useLogout() {
   const clearAuth = useAuthStore((s) => s.clearAuth);

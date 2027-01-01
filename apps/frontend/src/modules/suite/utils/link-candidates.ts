@@ -15,12 +15,12 @@ export function candidateDates(c: Pick<SuiteCandidate, "startDate" | "endDate">)
   return `${fmt(c.startDate, full)} – ${fmt(c.endDate, full)}`;
 }
 
-/** "12 payments · 3 people" / "240 photos · 8 videos · 5 people". */
+/** "12 payments, 3 people" / "240 photos, 8 videos, 5 people". */
 export function candidateCounts(app: SuiteApp, counts: Record<string, number>): string {
   const people = plural(counts.members ?? 0, "person", "people");
-  if (app === "spendlog") return `${plural(counts.transactions ?? 0, "payment", "payments")} · ${people}`;
+  if (app === "spendlog") return `${plural(counts.transactions ?? 0, "payment", "payments")}, ${people}`;
   const videos = counts.videos ?? 0;
-  return [plural(counts.photos ?? 0, "photo", "photos"), ...(videos > 0 ? [plural(videos, "video", "videos")] : []), people].join(" · ");
+  return [plural(counts.photos ?? 0, "photo", "photos"), ...(videos > 0 ? [plural(videos, "video", "videos")] : []), people].join(", ");
 }
 
 /** What linking a candidate changes, or null when nothing moves. */

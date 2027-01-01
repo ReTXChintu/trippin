@@ -1,16 +1,6 @@
-import {
-  AlertDialog,
-  AlertDialogBody,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogOverlay,
-  Button,
-  Flex,
-  Icon,
-} from "@chakra-ui/react";
+import { AlertDialog, AlertDialogBody, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogOverlay, Button } from "@chakra-ui/react";
 import { useRef } from "react";
-import { FiAlertTriangle, FiHelpCircle } from "react-icons/fi";
+import { Disc } from "./kit";
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -24,14 +14,14 @@ interface ConfirmDialogProps {
   isDestructive?: boolean;
 }
 
-/** Dialog (§7.7): radius 20, a 40 icon tile + 19/24 title, 15/22 body, ghost Cancel + 48px primary. */
+/** Asks before something that can’t be undone. */
 export function ConfirmDialog({
   isOpen,
   onClose,
   onConfirm,
   title,
   description,
-  confirmLabel = "Confirm",
+  confirmLabel = "Yes",
   cancelLabel = "Cancel",
   isLoading = false,
   isDestructive = false,
@@ -42,19 +32,8 @@ export function ConfirmDialog({
     <AlertDialog isOpen={isOpen} leastDestructiveRef={cancelRef} onClose={onClose} isCentered>
       <AlertDialogOverlay>
         <AlertDialogContent mx={4} maxW="400px">
-          <AlertDialogHeader display="flex" alignItems="center" gap={3}>
-            <Flex
-              w="40px"
-              h="40px"
-              borderRadius="md"
-              bg={isDestructive ? "critSoft" : "acSoft"}
-              color={isDestructive ? "crit" : "ac"}
-              align="center"
-              justify="center"
-              flexShrink={0}
-            >
-              <Icon as={isDestructive ? FiAlertTriangle : FiHelpCircle} boxSize="20px" />
-            </Flex>
+          <AlertDialogHeader display="flex" alignItems="center" gap={3} fontSize="20px">
+            <Disc icon={isDestructive ? "warn" : "chat"} size={44} bg={isDestructive ? "critSoft" : "acSoft"} color={isDestructive ? "crit" : "ac"} />
             {title}
           </AlertDialogHeader>
           <AlertDialogBody fontSize="15px" lineHeight="22px" color="tx2">
@@ -64,7 +43,7 @@ export function ConfirmDialog({
             <Button ref={cancelRef} onClick={onClose} variant="ghost" size="lg">
               {cancelLabel}
             </Button>
-            <Button colorScheme={isDestructive ? "red" : "brand"} onClick={onConfirm} isLoading={isLoading} size="lg">
+            <Button variant={isDestructive ? "danger" : "primary"} onClick={onConfirm} isLoading={isLoading} size="lg">
               {confirmLabel}
             </Button>
           </AlertDialogFooter>

@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as itineraryApi from "@/modules/itinerary/api/itinerary.api";
-import type { Itinerary } from "@/modules/itinerary/types";
+import type { PlanAnswer } from "@/modules/itinerary/api/itinerary.api";
+import type { DayChange } from "@/modules/itinerary/types";
 
 export function useItineraryQuery(tripId: string) {
   return useQuery({
@@ -16,42 +17,31 @@ function useInvalidateItinerary(tripId: string) {
     queryClient.invalidateQueries({ queryKey: ["itinerary", tripId] });
     queryClient.invalidateQueries({ queryKey: ["itinerary-comparison", tripId] });
     queryClient.invalidateQueries({ queryKey: ["itinerary-route", tripId] });
+    queryClient.invalidateQueries({ queryKey: ["itinerary-fits", tripId] });
     queryClient.invalidateQueries({ queryKey: ["trips", tripId] });
   };
 }
 
-/** Writes the server's returned itinerary straight into the cache (no refetch round-trip). */
+/** Writes the plan and review the server sent back straight into the cache (no refetch round-trip). */
 function useSetItinerary(tripId: string) {
   const queryClient = useQueryClient();
-  return (itinerary: Itinerary) => {
-    queryClient.setQueryData(["itinerary", tripId], { itinerary });
+  return ({ itinerary, review }: PlanAnswer) => {
+    queryClient.setQueryData(["itinerary", tripId], { itinerary, review });
+    if (review === undefined) queryClient.invalidateQueries({ queryKey: ["itinerary", tripId] });
+    queryClient.invalidateQueries({ queryKey: ["itinerary-fits", tripId] });
     queryClient.invalidateQueries({ queryKey: ["itinerary-route", tripId] });
     queryClient.invalidateQueries({ queryKey: ["itinerary-comparison", tripId] });
   };
 }
 
-export function useGenerateItinerary(tripId: string) {
-  const invalidate = useInvalidateItinerary(tripId);
-  return useMutation({
-    mutationFn: (legId?: string) => itineraryApi.generateItinerary(tripId, legId),
-    onSuccess: invalidate,
-  });
-}
-
-export function useSummarizeItinerary(tripId: string) {
-  const invalidate = useInvalidateItinerary(tripId);
-  return useMutation({
-    mutationFn: () => itineraryApi.summarizeItinerary(tripId),
-    onSuccess: invalidate,
-  });
-}
-
-export function useDayRouteQuery(tripId: string, dayNumber: number | undefined, legId?: string) {
+/** Every day's real roads at once, for the whole trip's map. The old ones stay while new ones load. */
+export function useAllRoutesQuery(tripId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["itinerary-route", tripId, dayNumber, legId],
-    queryFn: () => itineraryApi.getItineraryRoutes(tripId, { legId, dayNumber }),
-    enabled: !!tripId && !!dayNumber,
+    queryKey: ["itinerary-route", tripId, "all"],
+    queryFn: () => itineraryApi.getItineraryRoutes(tripId),
+    enabled: enabled && !!tripId,
     staleTime: 1000 * 60 * 30,
+    placeholderData: keepPreviousData,
     retry: false,
   });
 }
@@ -97,20 +87,6 @@ export function useApplyMergedDays(tripId: string) {
   });
 }
 
-export function useMovePlaceToDay(tripId: string) {
-  const invalidate = useInvalidateItinerary(tripId);
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: { placeId: string; toDayNumber: number; legId?: string; targetIndex?: number }) =>
-      itineraryApi.movePlaceToDay(tripId, params),
-    // Show the server's result straight away (no flash back while refetching), then refresh the rest.
-    onSuccess: (data) => {
-      setItinerary(data.itinerary);
-      invalidate();
-    },
-  });
-}
-
 export function useGenerateLegGuide(tripId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -119,72 +95,11 @@ export function useGenerateLegGuide(tripId: string) {
   });
 }
 
-export function useReorderItineraryStops(tripId: string) {
-  const queryClient = useQueryClient();
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: ({ dayNumber, stopIds }: { dayNumber: number; stopIds: string[] }) =>
-      itineraryApi.reorderItineraryStops(tripId, dayNumber, stopIds),
-    // Show the new order immediately; the server returns re-timed stops a moment later.
-    onMutate: async ({ dayNumber, stopIds }) => {
-      await queryClient.cancelQueries({ queryKey: ["itinerary", tripId] });
-      const previous = queryClient.getQueryData<{ itinerary: Itinerary | null }>(["itinerary", tripId]);
-      if (previous?.itinerary) {
-        const days = previous.itinerary.days.map((day) => {
-          if (day.dayNumber !== dayNumber) return day;
-          const byId = new Map(day.stops.map((s) => [s.id, s]));
-          const stops = stopIds.map((id) => byId.get(id)).filter((s): s is NonNullable<typeof s> => Boolean(s));
-          return { ...day, stops };
-        });
-        queryClient.setQueryData(["itinerary", tripId], { itinerary: { ...previous.itinerary, days } });
-      }
-      return { previous };
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(["itinerary", tripId], context.previous);
-    },
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useSetStopLock(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: { dayNumber: number; stopId: string; locked: boolean }) =>
-      itineraryApi.setStopLock(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useAddStop(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: itineraryApi.AddStopParams) => itineraryApi.addStop(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useUpdateStop(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: itineraryApi.UpdateStopParams) => itineraryApi.updateStop(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useRemoveStop(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: { dayNumber: number; stopId: string }) => itineraryApi.removeStop(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
 export function useUndoItinerary(tripId: string) {
   const setItinerary = useSetItinerary(tripId);
   return useMutation({
     mutationFn: () => itineraryApi.undoItinerary(tripId),
-    onSuccess: (data) => setItinerary(data.itinerary),
+    onSuccess: (data) => setItinerary(data),
   });
 }
 
@@ -198,65 +113,36 @@ export function useMealSuggestionsQuery(tripId: string, dayNumber: number, stopI
   });
 }
 
-export function useMoveItineraryStop(tripId: string) {
-  const invalidate = useInvalidateItinerary(tripId);
+/** Any edit of the plan by its server action; the new plan and its review are shown straight away. */
+export function usePlanEdit(tripId: string) {
   const setItinerary = useSetItinerary(tripId);
   return useMutation({
-    mutationFn: ({
-      stopId,
-      fromDayNumber,
-      toDayNumber,
-      targetIndex,
-    }: {
-      stopId: string;
-      fromDayNumber: number;
-      toDayNumber: number;
-      targetIndex?: number;
-    }) => itineraryApi.moveItineraryStop(tripId, stopId, fromDayNumber, toDayNumber, targetIndex),
-    onSuccess: (data) => {
-      setItinerary(data.itinerary);
-      invalidate();
-    },
+    mutationFn: (body: { action: string } & Record<string, unknown>) => itineraryApi.editPlan(tripId, body),
+    onSuccess: (data) => setItinerary(data),
   });
 }
 
-export function useUpdateMealSlot(tripId: string) {
-  const invalidate = useInvalidateItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: itineraryApi.UpdateMealSlotParams) => itineraryApi.updateMealSlot(tripId, params),
-    onSuccess: invalidate,
+/** Picked places that aren't on a day, each with the days it would fit. */
+export function useIdeasQuery(tripId: string, enabled = true) {
+  return useFitsQuery(tripId, {}, enabled);
+}
+
+export function useFitsQuery(tripId: string, params: itineraryApi.FitsQuery, enabled = true) {
+  return useQuery({
+    queryKey: ["itinerary-fits", tripId, params],
+    queryFn: () => itineraryApi.getFits(tripId, params),
+    enabled: enabled && !!tripId,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
   });
 }
 
-export function useSetStopStatus(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: { dayNumber: number; stopId: string; status: "done" | "skipped" | null }) =>
-      itineraryApi.setStopStatus(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useAiEditPlan(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (instruction: string) => itineraryApi.aiEditPlan(tripId, instruction),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useOptimizeDay(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (dayNumber?: number) => itineraryApi.optimizeDay(tripId, dayNumber),
-    onSuccess: (data) => setItinerary(data.itinerary),
-  });
-}
-
-export function useReplanFromNow(tripId: string) {
-  const setItinerary = useSetItinerary(tripId);
-  return useMutation({
-    mutationFn: (params: { dayNumber: number; time: string }) => itineraryApi.replanFromNow(tripId, params),
-    onSuccess: (data) => setItinerary(data.itinerary),
+export function useChangePreviewQuery(tripId: string, dayNumber: number, change: DayChange | null) {
+  return useQuery({
+    queryKey: ["itinerary-fits", tripId, "change", dayNumber, change],
+    queryFn: () => itineraryApi.getChangePreview(tripId, { dayNumber, change: change! }),
+    enabled: !!tripId && !!change,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
   });
 }

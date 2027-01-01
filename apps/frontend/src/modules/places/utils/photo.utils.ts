@@ -1,1 +1,0 @@
-export const FULLSCREEN_PHOTO_MAX_HEIGHT = 1200;

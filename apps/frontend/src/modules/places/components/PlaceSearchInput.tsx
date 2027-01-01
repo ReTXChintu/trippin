@@ -13,10 +13,9 @@ import {
   visuallyHiddenStyle,
 } from "@chakra-ui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiSearch } from "react-icons/fi";
+import { TIcon } from "@/components/ui/icons";
 import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_QUERY_LENGTH } from "@/constants/google-places";
 import { searchPlaces, getPlaceDetails } from "@/modules/places/api/places.api";
-import { usePlaceAreaScope } from "@/modules/places/hooks/useLegAreas";
 import type { PlaceSearchResult } from "@/modules/places/types/place.types";
 
 export interface PlaceSelection {
@@ -38,6 +37,8 @@ interface PlaceSearchInputProps {
   value?: string;
   onSelect: (selection: PlaceSelection) => void;
   onClear?: () => void;
+  /** What was typed, when a name of your own is good enough. */
+  onText?: (text: string) => void;
   /** Keep the label for screen readers only (the design shows a bare search field). */
   hideLabel?: boolean;
   autoFocus?: boolean;
@@ -57,21 +58,17 @@ export function PlaceSearchInput({
   value,
   onSelect,
   onClear,
+  onText,
   hideLabel,
   autoFocus,
 }: PlaceSearchInputProps) {
   const [query, setQuery] = useState(value ?? "");
-  const scope = usePlaceAreaScope();
   const [results, setResults] = useState<PlaceSearchResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [sessionToken] = useState(generateSessionToken);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  const listBg = "sf";
-  const borderColor = "ln";
-  const hoverBg = "sunk";
 
   useEffect(() => {
     if (value !== undefined) setQuery(value);
@@ -102,10 +99,7 @@ export function PlaceSearchInput({
           country,
           sessionToken,
           type: mode === "hotel" ? "hotels" : "places",
-          // Picking for one area of the trip: only places around it.
-          ...(mode === "place" && scope?.center
-            ? { lat: scope.center.lat, lng: scope.center.lng, radiusKm: scope.radiusKm }
-            : { areas: mode === "place" && areas?.length ? areas.join(",") : undefined }),
+          areas: mode === "place" && areas?.length ? areas.join(",") : undefined,
         });
         setResults(data.results);
         setIsOpen(true);
@@ -115,11 +109,12 @@ export function PlaceSearchInput({
         setIsLoading(false);
       }
     },
-    [city, country, mode, sessionToken, areas, scope],
+    [city, country, mode, sessionToken, areas],
   );
 
   const handleChange = (text: string) => {
     setQuery(text);
+    onText?.(text);
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     if (text.trim().length < SEARCH_MIN_QUERY_LENGTH) {
@@ -176,8 +171,8 @@ export function PlaceSearchInput({
       <FormControl>
         <FormLabel sx={hideLabel ? visuallyHiddenStyle : undefined}>{label}</FormLabel>
         <InputGroup>
-          <InputLeftElement pointerEvents="none" color="tx3">
-            <FiSearch />
+          <InputLeftElement pointerEvents="none" color="tx2">
+            <TIcon name="search" size={18} />
           </InputLeftElement>
           <Input
             autoFocus={autoFocus}
@@ -196,14 +191,14 @@ export function PlaceSearchInput({
         {isOpen && results.length > 0 && (
           <Box
             position="absolute"
-            zIndex={10}
+            zIndex={9}
             w="full"
             mt={1}
-            bg={listBg}
+            bg="sf"
             borderWidth="1px"
-            borderColor={borderColor}
-            borderRadius="lg"
-            boxShadow="raised"
+            borderColor="ln"
+            borderRadius="16px"
+            boxShadow="ds2"
             py={1}
             maxH="240px"
             overflowY="auto"
@@ -212,10 +207,11 @@ export function PlaceSearchInput({
               {results.map((r) => (
                 <ListItem
                   key={r.googlePlaceId}
-                  px={3}
-                  py={2}
+                  px="14px"
+                  py="9px"
                   cursor="pointer"
-                  _hover={{ bg: hoverBg }}
+                  _hover={{ bg: "sunk" }}
+                  _focusVisible={{ bg: "sunk", outline: "none" }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
@@ -226,11 +222,11 @@ export function PlaceSearchInput({
                   }}
                   onClick={() => handleSelect(r)}
                 >
-                  <Text fontWeight={600} fontSize="13px">
+                  <Text fontWeight={700} fontSize="14px">
                     {r.name}
                   </Text>
                   {r.address && (
-                    <Text fontSize="xs" color="tx3" noOfLines={1}>
+                    <Text fontSize="12.5px" color="tx2" noOfLines={1}>
                       {r.address}
                     </Text>
                   )}

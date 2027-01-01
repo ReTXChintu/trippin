@@ -1,11 +1,11 @@
-/* Trippin' service worker — keeps the app usable offline on the road.
+/* Trippin service worker: keeps the app usable offline on the road.
  *
  * - App shell (navigations): network first, fall back to the cached index.html.
- * - Built assets (/assets/*, icons): cache first — filenames are content-hashed.
- * - Trip data (GET /api/v1/trips…, /profile): network first, cached copy when offline.
+ * - Built assets (/assets/*, fonts, icons): cache first. Asset names carry a hash; bump VERSION when an icon changes.
+ * - Trip data (GET /api/v1/trips…, /profile, /passport, /notifications): network first, cached copy when offline.
  * - Map tiles: cache first with a size cap, so maps you've looked at still render offline.
  * Mutations (POST/PUT/PATCH/DELETE) are never cached. */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const API = "api-v1";
@@ -78,12 +78,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.includes("/api/v1/")) {
-    const cacheable = /\/api\/v1\/(trips|profile|dashboard)/.test(url.pathname) && !url.pathname.includes("/places/search");
+    const cacheable = /\/api\/v1\/(trips|profile|dashboard|passport|notifications)/.test(url.pathname) && !url.pathname.includes("/places/search");
     if (cacheable) event.respondWith(networkFirst(request, API));
     return;
   }
 
-  if (url.origin === self.location.origin && (url.pathname.startsWith("/assets/") || /\.(png|ico|webmanifest)$/.test(url.pathname))) {
+  if (url.origin === self.location.origin && (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/fonts/") || /\.(png|ico|svg|webmanifest)$/.test(url.pathname))) {
     event.respondWith(cacheFirst(request, ASSETS));
   }
 });

@@ -1,13 +1,5 @@
-import { useParams } from "react-router-dom";
-import { TodayView } from "@/modules/itinerary/components/TodayView";
-import { TripPhoneNav } from "@/modules/trips/components/workspace/TripPhoneNav";
+import { TodayView } from "@/modules/itinerary/components/today/TodayView";
 
 export function TodayPage() {
-  const { id = "" } = useParams();
-  return (
-    <>
-      <TodayView />
-      <TripPhoneNav tripId={id} />
-    </>
-  );
+  return <TodayView />;
 }

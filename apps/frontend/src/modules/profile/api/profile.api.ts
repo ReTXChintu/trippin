@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import type { IUser } from "@/types";
+import type { IUser, Voice } from "@/types";
 
 export type AiProviderName = "openai" | "gemini";
 
@@ -85,6 +85,12 @@ export async function updateAiSettings(data: {
   geminiModel?: string;
 }): Promise<{ profile: ProfileDTO; message: string }> {
   const res = await api.put("/profile/ai-settings", data);
+  return res.data.data;
+}
+
+/** How Trippin talks, and whether crew news reaches the phone. */
+export async function updateNotifications(data: { voice?: Voice; crewPush?: boolean }): Promise<{ profile: ProfileDTO }> {
+  const res = await api.put("/profile/notifications", data);
   return res.data.data;
 }
 

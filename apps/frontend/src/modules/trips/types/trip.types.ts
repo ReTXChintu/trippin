@@ -82,11 +82,3 @@ export interface TripDraft {
   interests?: string[];
   durationDays?: number;
 }
-
-export interface TripStats {
-  totalTrips: number;
-  upcomingTrips: number;
-  activeTrips?: number;
-  completedTrips: number;
-  archivedTrips: number;
-}

@@ -1,66 +1,49 @@
-import { Box, Drawer, DrawerContent, DrawerOverlay, Flex, useDisclosure } from "@chakra-ui/react";
-import { useLocation } from "react-router-dom";
-import { Navbar } from "./Navbar";
-import { Rail, Sidebar } from "./Sidebar";
-import { BottomNav } from "./BottomNav";
+import { Box, Flex } from "@chakra-ui/react";
+import type { ReactNode } from "react";
+import { Link, useLocation, useMatch } from "react-router-dom";
+import { Btn, Face } from "@/components/ui/kit";
+import { useAlertsQuery } from "@/modules/notifications/hooks/useAlerts";
+import { useAuthStore } from "@/store/authStore";
+import { plural } from "@/utils/words";
+import { BottomBar, NavPills, Page, TopBar, type NavEntry } from "./Bars";
 import { OfflineBanner } from "./OfflineBanner";
 
-interface AppLayoutProps {
-  children: React.ReactNode;
-}
-
-const TRIP_WORKSPACE = /^\/trips\/(?!new(?:\/|$))[^/]+/;
-
-function pageTitle(pathname: string): string {
-  if (pathname.startsWith("/dashboard")) return "Dashboard";
-  if (pathname === "/trips") return "My trips";
-  if (pathname.startsWith("/trips/new")) return "New trip";
-  if (pathname.startsWith("/profile")) return "Profile";
-  if (pathname.startsWith("/invite")) return "Join a trip";
-  if (/\/today$/.test(pathname)) return "Today";
-  if (/\/itinerary\/compare/.test(pathname)) return "Compare with AI plan";
-  if (TRIP_WORKSPACE.test(pathname)) return "Trip workspace";
-  return "Trippin'";
-}
-
-export function AppLayout({ children }: AppLayoutProps) {
-  const { isOpen, onOpen, onClose } = useDisclosure();
+/** Every signed-in page. A trip's own page brings its own bar: it has the trip's name and tabs. */
+export function AppLayout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const inTrip = TRIP_WORKSPACE.test(pathname);
-
-  return (
-    <Flex minH="100vh" bg="bg">
-      {/* Desktop navigation: full sidebar on app pages, slim rail inside a trip. */}
-      <Box flexShrink={0} display={{ base: "none", lg: "block" }} position="sticky" top={0} h="100vh">
-        {inTrip ? <Rail /> : <Sidebar />}
-      </Box>
-
-      <Drawer isOpen={isOpen} placement="left" onClose={onClose}>
-        <DrawerOverlay />
-        <DrawerContent maxW="248px">
-          <Sidebar onNavigate={onClose} />
-        </DrawerContent>
-      </Drawer>
-
-      <Flex direction="column" flex={1} minW={0}>
+  const match = useMatch("/trips/:id");
+  const user = useAuthStore((s) => s.user);
+  const { data: alerts } = useAlertsQuery();
+  const onTrip = Boolean(match && match.params.id !== "new");
+  if (onTrip)
+    return (
+      <Box minH="100dvh" bg="bg">
         <OfflineBanner />
-        <Navbar title={pageTitle(pathname)} onToggleSidebar={onOpen} />
-        {/* overflow-x "clip" (not "auto") so the content box isn't a scroll container — that would
-            silently break position: sticky for anything inside pages. */}
-        <Box
-          as="main"
-          flex={1}
-          minW={0}
-          px={inTrip ? { base: 4, md: 6, lg: 8 } : { base: 4, md: 6, lg: 8 }}
-          pt={inTrip ? { base: 4, md: 5 } : { base: 4, md: 6 }}
-          pb={{ base: "96px", lg: 12 }}
-          overflowX="clip"
-        >
-          {children}
-        </Box>
-      </Flex>
+        {children}
+      </Box>
+    );
 
-      {!inTrip && <BottomNav />}
-    </Flex>
+  const unread = alerts?.unreadCount ?? 0;
+  const news = unread > 0 ? `${plural(unread, "new alert")}` : undefined;
+  const trips: NavEntry = { key: "trips", label: "Trips", icon: "home", to: "/dashboard", on: pathname === "/dashboard" || (pathname.startsWith("/trips") && pathname !== "/trips/new") };
+  const passport: NavEntry = { key: "passport", label: "Passport", icon: "passport", to: "/passport", on: pathname === "/passport" };
+  const bell: NavEntry = { key: "alerts", label: "Alerts", icon: "bell", to: "/alerts", on: pathname === "/alerts", dot: news };
+  const me: NavEntry = { key: "me", label: "Me", icon: "me", to: "/profile", on: pathname === "/profile" };
+  return (
+    <Box minH="100dvh" bg="bg">
+      <OfflineBanner />
+      <TopBar>
+        <NavPills label="Main" items={[trips, passport, bell]} />
+        <Box flex={1} />
+        <Btn as={Link} to="/trips/new" icon="plus">
+          New trip
+        </Btn>
+        <Flex as={Link} to="/profile" aria-label="You and your settings" title="You and your settings" borderRadius="full" p="2px" _focusVisible={{ outline: "3px solid var(--p)" }}>
+          <Face person={{ name: user?.name ?? "You", avatar: user?.avatar ?? undefined }} size={40} />
+        </Flex>
+      </TopBar>
+      <Page>{children}</Page>
+      <BottomBar label="Main" items={[trips, passport, bell, me]} />
+    </Box>
   );
 }

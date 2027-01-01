@@ -1,6 +1,6 @@
-import { Box, Button, Flex, IconButton, Select, Stack, Text } from "@chakra-ui/react";
+import { Box, Flex, Select, Stack } from "@chakra-ui/react";
 import { addDays, format, parseISO } from "date-fns";
-import { LuPlus, LuX } from "react-icons/lu";
+import { Btn, IconBtn, Sub } from "@/components/ui/kit";
 import { CityInput } from "@/modules/trips/components/create/CityInput";
 import type { TripDayTrip } from "@/modules/trips/types/trip-leg.types";
 import { newTripLegId } from "@/modules/trips/utils/trip-leg.utils";
@@ -36,15 +36,12 @@ export function DayTripsEditor({
   return (
     <Stack spacing={2}>
       {value.length === 0 && (
-        <Text fontSize="13px" color="tx3">
-          Going somewhere for the day and coming back here? Add the town — its places get a day of their own.
-        </Text>
+        <Sub>Going somewhere for the day and coming back? Add the town, and its places get a day of their own.</Sub>
       )}
       {value.map((trip) => (
         <Flex key={trip.id} gap={2} align="center" direction={{ base: "column", sm: "row" }}>
           <Box flex={1} w="full" minW={0}>
             <CityInput
-              size="sm"
               value={{ city: trip.name, country: country ?? "", lat: trip.coordinates?.lat, lng: trip.coordinates?.lng }}
               onChange={(v) =>
                 update(trip.id, {
@@ -57,7 +54,6 @@ export function DayTripsEditor({
           </Box>
           <Flex gap={2} w={{ base: "full", sm: "auto" }}>
             <Select
-              size="sm"
               value={trip.date ?? ""}
               onChange={(e) => update(trip.id, { date: e.target.value || undefined })}
               aria-label={`Day for ${trip.name || "this day trip"}`}
@@ -66,24 +62,17 @@ export function DayTripsEditor({
               <option value="">Any day</option>
               {dates.map((d) => (
                 <option key={d} value={d} disabled={takenDates.has(d) && trip.date !== d}>
-                  {format(parseISO(d), "EEE d MMM")}
+                  {format(parseISO(d), "EEE, d MMM")}
                 </option>
               ))}
             </Select>
-            <IconButton
-              aria-label={`Remove ${trip.name || "day trip"}`}
-              icon={<LuX size={16} />}
-              size="sm"
-              variant="ghost"
-              colorScheme="gray"
-              onClick={() => onChange(value.filter((d) => d.id !== trip.id))}
-            />
+            <IconBtn icon="close" label={`Remove ${trip.name || "this day trip"}`} color="tx2" onClick={() => onChange(value.filter((d) => d.id !== trip.id))} />
           </Flex>
         </Flex>
       ))}
-      <Button size="sm" variant="ghost" leftIcon={<LuPlus size={14} />} alignSelf="flex-start" onClick={() => onChange([...value, { id: newTripLegId(), name: "" }])}>
+      <Btn size="sm" variant="ghost" icon="plus" alignSelf="flex-start" ml="-8px" onClick={() => onChange([...value, { id: newTripLegId(), name: "" }])}>
         Add a day trip
-      </Button>
+      </Btn>
     </Stack>
   );
 }

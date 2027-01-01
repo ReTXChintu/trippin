@@ -1,0 +1,68 @@
+/* The three looks, as in the phone app (apps/mobile-app/lib/core/theme.dart) and the approved
+ * design (docs/redesign-2026-12). `data-look` sits on <html>; lib/theme.ts names these for Chakra.
+ * Put data-look on any element to show a piece of the page in another look. */
+:root,
+[data-look="pop"] {
+  --bg: #f1faf6; --card: #ffffff; --soft: #dff3ec; --line: #c6e4da; --line2: #8fb5ab;
+  --ink: #08302c; --sub: #41615c;
+  --p: #12b5a0; --pt: #04211e; --pk: #00705f; --pkt: #ffffff;
+  --a: #ffd43b; --at: #2a2100; --un: #ffd43b;
+  --sun: #ff6b4a; --sunk: #b5361a; --suns: #ffe9dc;
+  --good: #0b7a4b; --goods: #d8f3e3; --warn: #8a5200; --warns: #ffedbf; --warnf: #e39a2e;
+  --bad: #b3261e; --bads: #fde2df; --badf: #b3261e;
+  --sea: #a9e1e6; --land: #fff8e6; --road: #ffffff; --nh: #ffd45c; --mapink: #1c5560;
+  --d1: #0b7285; --d2: #c2410c; --d3: #4338ca; --d4: #a21caf; --d5: #4d7c0f; --d6: #be123c; --d7: #0369a1; --d8: #92400e;
+  --dt: #ffffff; --hero: #12b5a0; --ht: #04211e;
+  --scrim: rgba(4, 24, 22, 0.4); --shade: 0 10px 26px rgba(8, 48, 44, 0.14); --lift: 0 3px 10px rgba(8, 48, 44, 0.16);
+  --fd: "Baloo 2", "Trebuchet MS", sans-serif; --rad: 22px;
+  --tiles: saturate(0.85) sepia(0.06) hue-rotate(-6deg) brightness(1.03);
+  --app-spendlog: #2c4fcb; --app-spendlog-soft: #e6ebfb; --app-inframe: #6a3fc4; --app-inframe-soft: #eee8fb;
+  color-scheme: light;
+}
+[data-look="night"] {
+  --bg: #0c1519; --card: #142127; --soft: #1e2e35; --line: #2b3f48; --line2: #55707a;
+  --ink: #eaf5f3; --sub: #9db4b4;
+  --p: #5fe0cc; --pt: #06231f; --pk: #5fe0cc; --pkt: #06231f;
+  --a: #ffd06b; --at: #2a2100; --un: #00594d;
+  --sun: #ffa07a; --sunk: #ffb08a; --suns: #3a251e;
+  --good: #6be0a4; --goods: #15352a; --warn: #ffcf6b; --warns: #372c12; --warnf: #ffcf6b;
+  --bad: #ff9489; --bads: #3d1d1b; --badf: #b8382f;
+  --sea: #0a2733; --land: #263d42; --road: #3c565d; --nh: #8a7433; --mapink: #9cc6cf;
+  --d1: #5ccfe6; --d2: #ffa36b; --d3: #aba6ff; --d4: #f08cf5; --d5: #a8d65c; --d6: #ff8fa3; --d7: #7db9ff; --d8: #e5b27a;
+  --dt: #0c1519; --hero: #17333a; --ht: #eaf5f3;
+  --scrim: rgba(0, 0, 0, 0.6); --shade: 0 10px 26px rgba(0, 0, 0, 0.45); --lift: 0 3px 10px rgba(0, 0, 0, 0.45);
+  --fd: "Sora", "Verdana", sans-serif; --rad: 18px;
+  --tiles: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.88) saturate(0.55);
+  --app-spendlog: #93a8ff; --app-spendlog-soft: #1d2544; --app-inframe: #bba4ff; --app-inframe-soft: #251d3d;
+  color-scheme: dark;
+}
+[data-look="clean"] {
+  --bg: #ffffff; --card: #ffffff; --soft: #f1f5f4; --line: #dfe7e5; --line2: #9baba7;
+  --ink: #0f1c1a; --sub: #55625f;
+  --p: #00796b; --pt: #ffffff; --pk: #00796b; --pkt: #ffffff;
+  --a: #d3f1ea; --at: #00493f; --un: #8fe8d6;
+  --sun: #e8590c; --sunk: #b5440a; --suns: #fff0e6;
+  --good: #0b7a4b; --goods: #e1f5ea; --warn: #8a5200; --warns: #fff3d6; --warnf: #e39a2e;
+  --bad: #b3261e; --bads: #fce8e6; --badf: #b3261e;
+  --sea: #d8edf3; --land: #f8f7f2; --road: #ffffff; --nh: #ffe08a; --mapink: #3b6470;
+  --d1: #0b7285; --d2: #c2410c; --d3: #4338ca; --d4: #a21caf; --d5: #4d7c0f; --d6: #be123c; --d7: #0369a1; --d8: #92400e;
+  --dt: #ffffff; --hero: #00796b; --ht: #ffffff;
+  --scrim: rgba(4, 24, 22, 0.4); --shade: 0 8px 24px rgba(15, 28, 26, 0.12); --lift: 0 3px 10px rgba(15, 28, 26, 0.14);
+  --fd: "Plus Jakarta Sans", "Segoe UI", sans-serif; --rad: 16px;
+  --tiles: saturate(0.6) brightness(1.04);
+  --app-spendlog: #2c4fcb; --app-spendlog-soft: #e6ebfb; --app-inframe: #6a3fc4; --app-inframe-soft: #eee8fb;
+  color-scheme: light;
+}
+
+/* The light a part of the day has, on the timeline and the sky bar. */
+:root {
+  --sky-morning: #ffc861; --sky-afternoon: #5cc3e3; --sky-golden: #ff8a55; --sky-night: #6467b8;
+}
+
+@keyframes t-up { from { transform: translateY(16px); opacity: 0.2; } }
+@keyframes t-side { from { transform: translateX(80px); opacity: 0.2; } }
+@keyframes t-rise { from { transform: translateY(60%); opacity: 0.6; } }
+@keyframes t-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes t-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes t-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.08); } }
+@keyframes t-breathe { from { filter: none; } to { filter: brightness(1.06) opacity(0.65); } }

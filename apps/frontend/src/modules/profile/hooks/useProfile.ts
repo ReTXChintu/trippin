@@ -61,3 +61,19 @@ export function useAiModelsQuery(provider: profileApi.AiProviderName, enabled: b
     retry: false,
   });
 }
+
+/** Shows at once, and goes back if the server says no. */
+export function useUpdateNotifications() {
+  const queryClient = useQueryClient();
+  const key = ["profile", "full"];
+  return useMutation({
+    mutationFn: profileApi.updateNotifications,
+    onMutate: (change) => {
+      const before = queryClient.getQueryData<{ profile: profileApi.ProfileDTO }>(key);
+      if (before) queryClient.setQueryData(key, { profile: { ...before.profile, preferences: { ...before.profile.preferences, ...change } } });
+      return before;
+    },
+    onSuccess: (data) => queryClient.setQueryData(key, data),
+    onError: (_err, _change, before) => queryClient.setQueryData(key, before),
+  });
+}

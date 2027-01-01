@@ -14,6 +14,7 @@ export function getApiErrorMessage(err: unknown, fallback = "Something went wron
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as ApiErrorBody | undefined;
     if (data?.error) return data.error;
+    return err.response ? fallback : "Couldn’t reach Trippin. Check your connection.";
   }
   if (err instanceof Error) return err.message;
   return fallback;

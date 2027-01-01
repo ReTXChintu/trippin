@@ -1,14 +1,13 @@
-import { Text } from "@chakra-ui/react";
+import { Sub } from "@/components/ui/kit";
 import type { Dispatch, SetStateAction } from "react";
-import { fmtDur } from "@/components/ui/plan.utils";
 import type { ItineraryDayWithDistance, ItineraryStop, OptionalItineraryPlace } from "@/modules/itinerary/types";
-import { formatDayDate } from "@/modules/itinerary/utils/plan.utils";
+import { dayWords, plural, spell } from "@/utils/words";
 import { PlanBoard, type BoardColumn, type BoardItem, type BoardMove } from "@/modules/itinerary/components/board/PlanBoard";
 import type { FinalDayState } from "./compare.types";
 
 const isStructural = (s: ItineraryStop) => s.stopType === "transfer" || s.stopType === "return";
 const subtitle = (s: ItineraryStop) =>
-  [s.category, s.visitDurationMinutes ? fmtDur(s.visitDurationMinutes) : null].filter(Boolean).join(" · ") || undefined;
+  [s.category, s.visitDurationMinutes ? spell(s.visitDurationMinutes) : null].filter(Boolean).join(", ") || undefined;
 
 /** Rebuilds a day's stops with a new middle (keeps travel stops first and the return-to-stay last). */
 function withMiddle(stops: ItineraryStop[], middle: ItineraryStop[]): ItineraryStop[] {
@@ -29,7 +28,7 @@ interface CompareBoardProps {
 /**
  * The merged plan as a drag board: each column is a day of the result, and the tray holds every place
  * from your plan, the AI plan or the didn't-fit list that isn't in the result yet. Nothing is saved
- * until "Merge chosen days".
+ * until you save the days.
  */
 export function CompareBoard({ currentDays, aiByDate, optionalPlaces, stateFor, finalByDate, setFinalByDate, showCity, readOnly }: CompareBoardProps) {
   const states = new Map(currentDays.map((d) => [d.date, stateFor(finalByDate, d.date)]));
@@ -47,13 +46,13 @@ export function CompareBoard({ currentDays, aiByDate, optionalPlaces, stateFor, 
     if (!stop.placeId || isStructural(stop) || stop.stopType === "meal" || inResult.has(stop.placeId) || sourceStops.has(stop.placeId)) return;
     const id = `src:${stop.placeId}`;
     sourceStops.set(stop.placeId, stop);
-    tray.push({ id, kind: "place", title: stop.placeName, subtitle: subtitle(stop), category: stop.category, city: day.legName, tag: side === "ai" ? "AI" : undefined, draggable: !readOnly });
+    tray.push({ id, kind: "place", title: stop.placeName, subtitle: subtitle(stop), category: stop.category, city: day.legName, tag: side === "ai" ? "The AI’s" : undefined, draggable: !readOnly });
   };
   for (const d of currentDays) for (const s of d.stops) add(s, "system", d);
   for (const d of aiByDate.values()) for (const s of d.stops) add(s, "ai", d);
   for (const p of optionalPlaces) {
     if (inResult.has(p.placeId) || sourceStops.has(p.placeId)) continue;
-    tray.push({ id: `opt:${p.placeId}`, kind: "place", title: p.placeName, subtitle: p.category, category: p.category, tag: "Didn't fit", draggable: !readOnly });
+    tray.push({ id: `opt:${p.placeId}`, kind: "place", title: p.placeName, subtitle: p.category, category: p.category, tag: "Didn’t fit", draggable: !readOnly });
   }
 
   const columns: BoardColumn[] = currentDays.map((day) => {
@@ -76,20 +75,20 @@ export function CompareBoard({ currentDays, aiByDate, optionalPlaces, stateFor, 
         id: `p:${day.date}:${p.placeId}`,
         kind: "place" as const,
         title: p.placeName,
-        subtitle: "Placed when you merge",
+        subtitle: "Gets a time when you save",
         category: p.category,
         city: day.legName,
-        tag: "Didn't fit",
+        tag: "Didn’t fit",
         draggable: !readOnly,
       })),
     ];
-    const source = st?.source === "ai" ? "AI plan" : st?.source === "custom" ? "Edited" : "Your plan";
+    const source = st?.source === "ai" ? "the AI’s" : st?.source === "custom" ? "your own mix" : "yours";
     return {
       key: day.date,
       dayNumber: day.dayNumber,
-      dateLabel: formatDayDate(day.date, "EEE d MMM"),
+      dateLabel: dayWords(day.date),
       city: showCity ? day.legName : undefined,
-      summary: `${visits} ${visits === 1 ? "stop" : "stops"} · ${source}`,
+      summary: `${plural(visits, "stop")}, ${source}`,
       marker: day.dayType === "transfer" ? (day.transferLabel ?? "Travel day") : day.stops.find((s) => s.stopType === "transfer")?.placeName,
       droppable: !readOnly && day.dayType !== "transfer" && day.dayType !== "free",
       items,
@@ -151,19 +150,17 @@ export function CompareBoard({ currentDays, aiByDate, optionalPlaces, stateFor, 
   return (
     <PlanBoard
       tray={{
-        title: "Places not in the result",
-        hint: "From your plan, the AI plan, or didn't fit. Drag onto a day.",
+        title: "Not on a day",
+        hint: "From either plan, or left out of both. Drag one onto a day.",
         items: tray,
         acceptsDrop: !readOnly,
-        emptyText: "Every place is in the merged plan.",
+        emptyText: "Every place from both plans is on a day.",
       }}
       columns={columns}
       onMove={onMove}
       readOnly={readOnly}
       header={
-        <Text fontSize="12px" color="tx3">
-          The merged result, day by day. Drag places in, reorder, move between days, or drag back to the tray. Nothing is saved until you merge.
-        </Text>
+        <Sub>This is the plan you’ll get. Drag to add, reorder or move between days. Nothing is saved until you press Save.</Sub>
       }
     />
   );

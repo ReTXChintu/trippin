@@ -1,5 +1,5 @@
-import { TripDetailContent } from "@/modules/trips/components/TripDetailContent";
+import { TripPage } from "@/modules/trips/components/TripPage";
 
 export function TripDetailPage() {
-  return <TripDetailContent />;
+  return <TripPage />;
 }

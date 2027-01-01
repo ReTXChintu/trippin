@@ -1,5 +1,5 @@
-import { DashboardContent } from "@/modules/trips/components/DashboardContent";
+import { HomePage as Home } from "@/modules/trips/components/home/HomePage";
 
 export function DashboardPage() {
-  return <DashboardContent />;
+  return <Home />;
 }

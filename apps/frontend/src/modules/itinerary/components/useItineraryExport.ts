@@ -1,5 +1,5 @@
-import { useToast } from "@chakra-ui/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSay } from "@/components/ui/say";
 import { getMealSuggestions, type MealSuggestion } from "@/modules/itinerary/api/itinerary.api";
 import { buildItineraryPdfHtml } from "@/modules/itinerary/services/itinerary-pdf.service";
 import { getTripPlaces } from "@/modules/places/api/places.api";
@@ -29,7 +29,7 @@ function within<T>(promise: Promise<T>, ms = 10000): Promise<T | undefined> {
   return Promise.race([promise.catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))]);
 }
 
-/** Prints an HTML page from a hidden frame — the browser's dialog offers "Save as PDF". */
+/** Prints an HTML page from a hidden frame. The browser's dialog offers "Save as PDF". */
 async function printHtml(html: string) {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
@@ -53,10 +53,9 @@ async function printHtml(html: string) {
   setTimeout(() => frame.remove(), 60_000);
 }
 
-/** Export actions (calendar, Markdown, text, PDF) — shared by the Export menu, the trip's ⋯ menu
- * and the phone "More" sheet. Every action is a no-op until the plan exists. */
+/** The plan as a file: calendar, text, Markdown, PDF. Nothing happens until there is a plan. */
 export function useItineraryExport(trip: Trip, itinerary: Itinerary | null | undefined) {
-  const toast = useToast();
+  const say = useSay();
   const queryClient = useQueryClient();
 
   const copyMarkdown = async () => {
@@ -64,9 +63,9 @@ export function useItineraryExport(trip: Trip, itinerary: Itinerary | null | und
     const markdown = formatItineraryAsMarkdown(trip, itinerary);
     try {
       await navigator.clipboard.writeText(markdown);
-      toast({ title: "Markdown copied to clipboard", status: "success", duration: 3000 });
+      say("Copied. Paste it anywhere");
     } catch {
-      toast({ title: "Could not copy to clipboard", status: "error" });
+      say("Couldn’t copy it. Try the text file instead", { tone: "bad" });
     }
   };
 
@@ -74,33 +73,30 @@ export function useItineraryExport(trip: Trip, itinerary: Itinerary | null | und
     if (!itinerary) return;
     const text = formatItineraryAsText(trip, itinerary);
     downloadFile(getItineraryExportFilename(trip, "txt"), text, "text/plain;charset=utf-8");
-    toast({ title: "Itinerary downloaded", status: "success", duration: 3000 });
+    say("Saved to your downloads");
   };
 
   const downloadMarkdown = () => {
     if (!itinerary) return;
     const markdown = formatItineraryAsMarkdown(trip, itinerary);
     downloadFile(getItineraryExportFilename(trip, "md"), markdown, "text/markdown;charset=utf-8");
-    toast({ title: "Markdown file downloaded", status: "success", duration: 3000 });
+    say("Saved to your downloads");
   };
 
   const downloadIcs = () => {
     if (!itinerary) return;
     downloadFile(getItineraryExportFilename(trip, "ics"), formatItineraryAsIcs(trip, itinerary), "text/calendar;charset=utf-8");
-    toast({ title: "Calendar file downloaded", description: "Open it to add every stop to your calendar.", status: "success", duration: 3000 });
+    say("Saved. Open it to put every stop in your calendar");
   };
 
   const print = async () => {
-    if (!itinerary) {
-      toast({ title: "Nothing to export yet — generate the plan first", status: "warning" });
-      return;
-    }
-    const preparing = toast({ title: "Preparing your PDF…", status: "loading", duration: null });
+    if (!itinerary) return;
+    say("Getting your PDF ready");
     try {
       const weatherP = within(queryClient.fetchQuery({ queryKey: ["weather", trip.id], queryFn: () => getWeather(trip.id), staleTime: 1000 * 60 * 60 }));
       const placesP = Promise.all(
-        trip.legs.map((leg) =>
-          within(queryClient.fetchQuery({ queryKey: ["trip-places", trip.id, "selected", leg.id], queryFn: () => getTripPlaces(trip.id, "selected", leg.id) })),
+        (trip.legs.length ? trip.legs.map((l) => l.id) : [undefined]).map((legId) =>
+          within(queryClient.fetchQuery({ queryKey: ["trip-places", trip.id, "selected", legId], queryFn: () => getTripPlaces(trip.id, "selected", legId) })),
         ),
       );
       // Meals still to pick: the same nearby ideas the plan shows, a few at a time.
@@ -134,17 +130,13 @@ export function useItineraryExport(trip: Trip, itinerary: Itinerary | null | und
         weather: new Map((weather?.days ?? []).map((w) => [w.date, w])),
         places,
         mealIdeas,
-        logoUrl: `${window.location.origin}/brand/logo-64.png`,
+        origin: window.location.origin,
       });
-      toast.close(preparing);
       await printHtml(html);
     } catch {
-      toast.close(preparing);
-      toast({ title: "Couldn't build the PDF — try again", status: "error" });
+      say("Couldn’t make the PDF. Try once more", { tone: "bad" });
     }
   };
 
   return { available: Boolean(itinerary), copyMarkdown, downloadText, downloadMarkdown, downloadIcs, print };
 }
-
-export type ItineraryExportActions = ReturnType<typeof useItineraryExport>;

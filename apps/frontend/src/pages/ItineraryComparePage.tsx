@@ -1,5 +1,5 @@
-import { ItineraryComparePageContent } from "@/modules/itinerary/components/ItineraryComparePageContent";
+import { ComparePage } from "@/modules/itinerary/components/compare/ComparePage";
 
 export function ItineraryComparePage() {
-  return <ItineraryComparePageContent />;
+  return <ComparePage />;
 }

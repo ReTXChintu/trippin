@@ -44,6 +44,8 @@ export interface Place {
   rating?: number;
   userRatingCount?: number;
   imageUrl?: string;
+  /** Google's name for the place's first photo; `getPhotoUrl` turns it into a picture. */
+  photoName?: string;
   recommendedVisitTime?: string;
   bestSeason?: string;
   entryFee?: string;

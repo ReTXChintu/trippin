@@ -32,9 +32,21 @@ export function createEmptyLeg(order: number, country = ""): TripLeg {
   };
 }
 
+/** Cities are stored by the days that belong to them, and the day you move belongs to the next one:
+ * 23 to 24 January and then 25 to 28 is two nights in the first city, not one. */
+function withLeaveDates(legs: TripLeg[]): TripLeg[] {
+  return legs.map((leg, i) => {
+    const next = legs[i + 1];
+    if (!next || next.startDate <= leg.endDate) return { ...leg, leaveDate: leg.endDate };
+    const day = new Date(`${leg.endDate.slice(0, 10)}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + 1);
+    return { ...leg, leaveDate: day.toISOString().slice(0, 10) };
+  });
+}
+
 export function getEffectiveLegs(trip: Trip): TripLeg[] {
   if (trip.legs.length > 0) {
-    return [...trip.legs].sort((a, b) => a.order - b.order);
+    return withLeaveDates([...trip.legs].sort((a, b) => a.order - b.order));
   }
 
   return [

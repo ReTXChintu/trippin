@@ -18,13 +18,6 @@ export function useTripQuery(id: string) {
   });
 }
 
-export function useDashboardQuery() {
-  return useQuery({
-    queryKey: ["dashboard"],
-    queryFn: tripsApi.getTripStats,
-  });
-}
-
 function useInvalidateTrips() {
   const queryClient = useQueryClient();
   return (tripId?: string) => {
@@ -55,18 +48,6 @@ export function useDeleteTrip() {
   return useMutation({
     mutationFn: (tripId: string) => tripsApi.deleteTrip(tripId),
     onSuccess: () => invalidate(),
-  });
-}
-
-export function useDeleteTripLeg(tripId: string) {
-  const invalidate = useInvalidateTrips();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (legId: string) => tripsApi.deleteTripLeg(tripId, legId),
-    onSuccess: () => {
-      invalidate(tripId);
-      queryClient.invalidateQueries({ queryKey: ["itinerary", tripId] });
-    },
   });
 }
 
@@ -341,5 +322,15 @@ export function useDeleteComment(tripId: string) {
   return useMutation({
     mutationFn: (commentId: string) => tripsApi.deleteComment(tripId, commentId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["comments", tripId] }),
+  });
+}
+
+export function useTripBundleQuery(tripId: string) {
+  return useQuery({
+    queryKey: ["trip-bundle", tripId],
+    queryFn: () => tripsApi.getTripBundle(tripId),
+    enabled: !!tripId,
+    staleTime: 1000 * 60 * 15,
+    retry: 1,
   });
 }

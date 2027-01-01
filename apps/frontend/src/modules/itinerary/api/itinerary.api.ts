@@ -1,9 +1,14 @@
 import { api } from "@/lib/api";
 import type {
+  ChangePreview,
+  DayChange,
+  IdeaFit,
   Itinerary,
   ItineraryDay,
   ItineraryDayWithDistance,
+  LatePreview,
   OptionalItineraryPlace,
+  PlanReview,
 } from "@/modules/itinerary/types";
 import type { Trip } from "@/modules/trips/types/trip.types";
 
@@ -36,18 +41,15 @@ export interface DayRoute {
   hops: DayRouteHop[];
 }
 
-export async function getItinerary(tripId: string): Promise<{ itinerary: Itinerary | null }> {
+/** Every answer that carries a plan carries its review too. */
+export interface PlanAnswer {
+  itinerary: Itinerary;
+  review?: PlanReview | null;
+  message?: string;
+}
+
+export async function getItinerary(tripId: string): Promise<{ itinerary: Itinerary | null; review?: PlanReview | null }> {
   const res = await api.get(`/trips/${tripId}/itinerary`);
-  return res.data.data;
-}
-
-export async function generateItinerary(tripId: string, legId?: string): Promise<{ itinerary: Itinerary }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "generate", legId });
-  return res.data.data;
-}
-
-export async function summarizeItinerary(tripId: string): Promise<{ itinerary: Itinerary; summary: string }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "summarize" });
   return res.data.data;
 }
 
@@ -65,12 +67,12 @@ export async function getItineraryComparison(tripId: string, legId?: string): Pr
   return res.data.data;
 }
 
-export async function keepSystemItinerary(tripId: string, legId?: string): Promise<{ itinerary: Itinerary }> {
+export async function keepSystemItinerary(tripId: string, legId?: string): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "keepSystem", legId });
   return res.data.data;
 }
 
-export async function keepAiItinerary(tripId: string, legId?: string): Promise<{ itinerary: Itinerary }> {
+export async function keepAiItinerary(tripId: string, legId?: string): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "keepAi", legId });
   return res.data.data;
 }
@@ -84,7 +86,7 @@ export interface ApplyMergedDaysParams {
 export async function applyMergedDays(
   tripId: string,
   params: ApplyMergedDaysParams,
-): Promise<{ itinerary: Itinerary }> {
+): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "applyMergedDays", ...params });
   return res.data.data;
 }
@@ -92,7 +94,7 @@ export async function applyMergedDays(
 export async function movePlaceToDay(
   tripId: string,
   params: { placeId: string; toDayNumber: number; legId?: string; targetIndex?: number },
-): Promise<{ itinerary: Itinerary }> {
+): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "movePlaceToDay", ...params });
   return res.data.data;
 }
@@ -110,32 +112,6 @@ export async function generateLegGuide(tripId: string, legId: string): Promise<{
   return res.data.data;
 }
 
-export async function reorderItineraryStops(
-  tripId: string,
-  dayNumber: number,
-  stopIds: string[],
-): Promise<{ itinerary: Itinerary }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "reorder", dayNumber, stopIds });
-  return res.data.data;
-}
-
-export async function moveItineraryStop(
-  tripId: string,
-  stopId: string,
-  fromDayNumber: number,
-  toDayNumber: number,
-  targetIndex?: number,
-): Promise<{ itinerary: Itinerary }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, {
-    action: "moveStop",
-    stopId,
-    fromDayNumber,
-    toDayNumber,
-    targetIndex,
-  });
-  return res.data.data;
-}
-
 export interface UpdateMealSlotParams {
   dayNumber: number;
   stopId: string;
@@ -148,16 +124,8 @@ export interface UpdateMealSlotParams {
 export async function updateMealSlot(
   tripId: string,
   params: UpdateMealSlotParams,
-): Promise<{ itinerary: Itinerary }> {
+): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "updateMealSlot", ...params });
-  return res.data.data;
-}
-
-export async function setStopLock(
-  tripId: string,
-  params: { dayNumber: number; stopId: string; locked: boolean },
-): Promise<{ itinerary: Itinerary }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "setLock", ...params });
   return res.data.data;
 }
 
@@ -170,7 +138,7 @@ export interface AddStopParams {
   notes?: string;
 }
 
-export async function addStop(tripId: string, params: AddStopParams): Promise<{ itinerary: Itinerary; stopId: string }> {
+export async function addStop(tripId: string, params: AddStopParams): Promise<PlanAnswer & { stopId: string }> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "addStop", ...params });
   return res.data.data;
 }
@@ -186,7 +154,7 @@ export interface UpdateStopParams {
   cost?: number | null;
 }
 
-export async function updateStop(tripId: string, params: UpdateStopParams): Promise<{ itinerary: Itinerary }> {
+export async function updateStop(tripId: string, params: UpdateStopParams): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "updateStop", ...params });
   return res.data.data;
 }
@@ -194,12 +162,12 @@ export async function updateStop(tripId: string, params: UpdateStopParams): Prom
 export async function removeStop(
   tripId: string,
   params: { dayNumber: number; stopId: string },
-): Promise<{ itinerary: Itinerary }> {
+): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "removeStop", ...params });
   return res.data.data;
 }
 
-export async function undoItinerary(tripId: string): Promise<{ itinerary: Itinerary; message?: string }> {
+export async function undoItinerary(tripId: string): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "undo" });
   return { ...res.data.data, message: res.data.message };
 }
@@ -236,28 +204,44 @@ export async function getMealSuggestions(
   return res.data.data;
 }
 
-export async function setStopStatus(
-  tripId: string,
-  params: { dayNumber: number; stopId: string; status: "done" | "skipped" | null },
-): Promise<{ itinerary: Itinerary }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "setStatus", ...params });
-  return res.data.data;
-}
-
-export async function aiEditPlan(
-  tripId: string,
-  instruction: string,
-): Promise<{ itinerary: Itinerary; summary: string; applied: number }> {
-  const res = await api.post(`/trips/${tripId}/itinerary`, { action: "aiEdit", instruction });
-  return res.data.data;
-}
-
-export async function optimizeDay(tripId: string, dayNumber?: number): Promise<{ itinerary: Itinerary; savedKm: number; message?: string }> {
+export async function optimizeDay(tripId: string, dayNumber?: number): Promise<PlanAnswer & { savedKm: number }> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "optimizeDay", dayNumber });
   return { ...res.data.data, message: res.data.message };
 }
 
-export async function replanFromNow(tripId: string, params: { dayNumber: number; time: string }): Promise<{ itinerary: Itinerary }> {
+export interface ReplanFromNowParams {
+  dayNumber: number;
+  time: string;
+  fromStopId?: string;
+  skipStopId?: string;
+}
+
+export async function replanFromNow(tripId: string, params: ReplanFromNowParams): Promise<PlanAnswer> {
   const res = await api.post(`/trips/${tripId}/itinerary`, { action: "replanFromNow", ...params });
+  return res.data.data;
+}
+
+/** The whole-plan actions that only name what they change; the answer is the new plan and its review. */
+export async function editPlan(tripId: string, body: { action: string } & Record<string, unknown>): Promise<PlanAnswer> {
+  const res = await api.post(`/trips/${tripId}/itinerary`, body);
+  return { ...res.data.data, message: res.data.message };
+}
+
+export type FitsQuery = { placeId: string } | { stopId: string } | { insteadOf: string } | Record<string, never>;
+
+/** Where something would fit: a place, a stop on another day, or things to go to instead of a stop.
+ * With no query: everything picked that isn't on a day yet. */
+export async function getFits(tripId: string, params: FitsQuery = {}): Promise<{ ideas: IdeaFit[] }> {
+  const res = await api.get(`/trips/${tripId}/itinerary/fits`, { params });
+  return res.data.data;
+}
+
+export async function getChangePreview(tripId: string, params: { dayNumber: number; change: DayChange }): Promise<ChangePreview> {
+  const res = await api.get(`/trips/${tripId}/itinerary/change-preview`, { params });
+  return res.data.data;
+}
+
+export async function getLatePreview(tripId: string, params: ReplanFromNowParams): Promise<LatePreview> {
+  const res = await api.get(`/trips/${tripId}/itinerary/late-preview`, { params });
   return res.data.data;
 }
