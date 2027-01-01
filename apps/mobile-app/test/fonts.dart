@@ -11,9 +11,8 @@ const _bundled = {
 
 /// Real fonts (the app's own from assets/fonts; Roboto and Material icons from the Flutter SDK
 /// cache) so the pictures look like the app.
-/// Returns false when they can't be found (e.g. a CI runner without the font cache): the fallback
-/// test font draws every glyph as a wide box, so text overflows and the pictures mean nothing —
-/// the picture tests then mark themselves skipped.
+/// Returns false when Flutter's can't be found (e.g. a CI runner without the font cache): icons then
+/// draw as boxes and the pictures mean nothing, so the picture tests mark themselves skipped.
 Future<bool> loadFonts() async {
   final exe = Platform.resolvedExecutable; // <flutter>/bin/cache/artifacts/engine/<platform>/flutter_tester
   final candidates = <String>[
@@ -25,10 +24,6 @@ Future<bool> loadFonts() async {
   final sdk = Platform.environment['TRIPPIN_SCREENS_NO_FONTS'] == '1'
       ? null
       : candidates.where((d) => File('$d/materialicons-regular.otf').existsSync()).firstOrNull;
-  if (sdk == null) {
-    debugPrint('Flutter material fonts not found: picture tests skipped');
-    return false;
-  }
   Future<void> family(String name, Iterable<String> paths) async {
     final loader = FontLoader(name);
     for (final p in paths) {
@@ -38,12 +33,17 @@ Future<bool> loadFonts() async {
     await loader.load();
   }
 
+  // The app's own fonts come with the repo, so text always measures as it does on a phone.
+  for (final e in _bundled.entries) {
+    await family(e.key, e.value.map((f) => 'assets/fonts/$f.ttf'));
+  }
+  if (sdk == null) {
+    debugPrint('Flutter material fonts not found: picture tests skipped');
+    return false;
+  }
   try {
     await family('Roboto', ['regular', 'medium', 'bold', 'black', 'italic'].map((w) => '$sdk/roboto-$w.ttf'));
     await family('MaterialIcons', ['$sdk/materialicons-regular.otf']);
-    for (final e in _bundled.entries) {
-      await family(e.key, e.value.map((f) => 'assets/fonts/$f.ttf'));
-    }
     return true;
   } catch (e) {
     debugPrint('Could not load fonts ($e): picture tests skipped');

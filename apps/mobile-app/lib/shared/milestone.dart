@@ -132,10 +132,15 @@ class TrippinWordmark extends StatelessWidget {
         header: true,
         label: 'Trippin',
         excludeSemantics: true,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          MilestoneMark(height: size * 1.52),
-          SizedBox(width: size * .36),
-          Text('Trippin', style: context.head(size)),
-        ]),
+        // Large phone text makes the name smaller to fit rather than run off the bar.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            MilestoneMark(height: size * 1.52),
+            SizedBox(width: size * .36),
+            Text('Trippin', style: context.head(size)),
+          ]),
+        ),
       );
 }
