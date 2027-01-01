@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github-personal/ReTXChintu/trippin/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **mobile:** the app's name shrinks to fit large phone text, and tests use the app's own fonts everywhere ([ac5b62a](https://github-personal/ReTXChintu/trippin/commit/ac5b62ae06b8a98c547ca3c592d6772ffdc28434))
+
 # [0.3.0](https://github-personal/ReTXChintu/trippin/compare/v0.2.10...v0.3.0) (2026-12-31)
 
 
