@@ -1,5 +1,17 @@
 # Changelog
 
+# [0.4.0](https://github-personal/ReTXChintu/trippin/compare/v0.3.1...v0.4.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **share:** a public trip link gives out only what its page shows ([2f9a4d1](https://github-personal/ReTXChintu/trippin/commit/2f9a4d1bf6cef4a74cc3a6e2b2cd630b4ad7fab3))
+
+
+### Features
+
+* **web:** Trippin's new look on the web, with the planned trip page, Today and the passport ([cd158dd](https://github-personal/ReTXChintu/trippin/commit/cd158dd9678b758890a12e8a559ecfbcc2b8e204))
+
 ## [0.3.1](https://github-personal/ReTXChintu/trippin/compare/v0.3.0...v0.3.1) (2027-01-01)
 
 
