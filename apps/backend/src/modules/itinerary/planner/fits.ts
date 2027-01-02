@@ -1,5 +1,6 @@
 import type { ItineraryDay, ItineraryStop } from "@/modules/itinerary/types";
 import { dayTotals, paceScore, TOO_MUCH_FROM, verdictFor, type Verdict } from "@/modules/itinerary/planner/pace";
+import { noRoad } from "@/modules/itinerary/planner/place-profile";
 import { contextForDay, walkDay, type EngineEnv } from "@/modules/itinerary/planner/schedule";
 import { clock12, isClosedOnDate, weekdayName } from "@/modules/places/utils/opening-hours.utils";
 import { parseTimeToMinutes } from "@/utils/geo";
@@ -60,6 +61,13 @@ export function bestSlot(day: ItineraryDay, stop: ItineraryStop, env: EngineEnv)
   const when = clock12(parseTimeToMinutes(placed.arrivalTime));
   const place = env.placesById.get(stop.placeId);
 
+  // The boat or the path to a place is part of seeing it, not a detour. And a day with nothing on it
+  // has no stops to squeeze in between: going there and back is simply what the day is for.
+  const stretch = place && noRoad(place) ? 2 * (place.access?.minutes ?? 0) : 0;
+  const detour = Math.max(0, addMinutes - stretch);
+  const empty = !base.stops.some((s) => isMiddle(s) && s.stopType !== "meal");
+  const [tooFar, far] = empty ? [150, 90] : [75, 28];
+
   let verdict: SlotFit["verdict"] = "yes";
   let why = `${previous ? `After ${previous.placeName}` : "First thing"}, at ${when}`;
   if (place && isClosedOnDate(place, day.date)) {
@@ -71,10 +79,10 @@ export function bestSlot(day: ItineraryDay, stop: ItineraryStop, env: EngineEnv)
     const [culprit, warning] =
       walked.stops.flatMap((s) => (s.warnings ?? []).filter((w) => !known.has(s.id + w)).map((w) => [s, w] as const))[0] ?? [];
     if (culprit && warning) why = culprit.id === stop.id ? warning : `${culprit.placeName}: ${warning}`;
-  } else if (addMinutes > 75) {
+  } else if (detour > tooFar) {
     verdict = "no";
-    why = `${addMinutes} min more on the road`;
-  } else if (addMinutes > 28 || laterMinutes > 60 || score >= TOO_MUCH_FROM) {
+    why = `${detour} min more on the road`;
+  } else if (detour > far || (!empty && laterMinutes > 60 + stretch) || score >= TOO_MUCH_FROM) {
     verdict = "tight";
   }
 

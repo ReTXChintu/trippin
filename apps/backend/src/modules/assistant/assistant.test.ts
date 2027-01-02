@@ -36,15 +36,21 @@ before(async () => {
       const body = JSON.parse(raw) as Body;
       // How places are reached is its own question, asked beside the talk.
       if (body.json) {
-        const places = body.messages.at(-1)!.content.split("\n").map((l, i) => ({ n: i + 1, ...(/Butterfly/.test(l) ? { by: "boat", how: "Boat from Palolem or Agonda" } : { by: "road", how: "" }) }));
+        const places = body.messages.at(-1)!.content.split("\n").map((l, i) => ({ n: i + 1, ...(/Butterfly/.test(l) ? { by: "boat", how: "Boat from Palolem or Agonda", minutes: 25 } : { by: "road", how: "", minutes: 0 }) }));
         reached.push(body.messages.at(-1)!.content);
         res.setHeader("content-type", "application/json");
         return res.end(JSON.stringify({ text: "", json: { places }, toolCalls: [], finish: "stop", provider: "x", model: "y", usage: { input: 1, output: 1 } }));
       }
       heard.push({ body, user: req.headers["x-connect-user"] as string });
       let turn = turns.shift() ?? "…";
-      if (typeof turn === "function") turn = turn(body);
       res.setHeader("content-type", "application/json");
+      try {
+        if (typeof turn === "function") turn = turn(body);
+      } catch (err) {
+        // A mistake in the test itself: say so, or the question waits for its answer until the time is up.
+        console.error("The made-up answer failed", err, body.messages.at(-1)?.content);
+        return res.writeHead(400).end(JSON.stringify({ error: "the test's own answer failed", code: "bad_request" }));
+      }
       if (!Array.isArray(turn) && typeof turn === "object") return res.writeHead(turn.status).end(JSON.stringify({ error: "no", code: turn.code }));
       const calls = typeof turn === "string" ? [] : turn;
       res.end(JSON.stringify({ text: typeof turn === "string" ? turn : "", toolCalls: calls.map((c, i) => ({ id: `c${heard.length}${i}`, ...c })), finish: calls.length ? "tools" : "stop", provider: "x", model: "y", usage: { input: 1, output: 1 } }));
@@ -199,10 +205,41 @@ describe("Ask Trippin", () => {
     const late = await offer("16:00");
     assert.match(late.brings.join(), /No road goes here, and you'd only leave at .* with sunset at .*Boat from Palolem or Agonda\./);
     const early = await offer("09:00");
-    assert.deepEqual(early.brings, ["Butterfly Beach: No road goes here. Boat from Palolem or Agonda."]);
+    assert.deepEqual(early.brings, ["Butterfly Beach: No road goes here. Boat from Palolem or Agonda. About 25 min by boat each way is counted in."]);
     assert.ok(early.plan!.find((p) => p.name === "Butterfly Beach")!.time < "12:00", "not held for the sunset");
     assert.match(system(), /Butterfly Beach \([^)]*NO ROAD: Boat from Palolem or Agonda/);
     assert.equal(reached.join("\n").match(/Butterfly/g)!.length, 1, "asked once, then remembered");
+  });
+
+  it("takes several places in one change, and hears which pick would still have fitted", async () => {
+    const own = await saveGoa(me);
+    const named = (b: Body, name: string) => refOf(b.messages[0].content + b.messages.filter((x) => x.role === "tool").map((x) => x.content).join("\n"), name);
+    turns = [
+      [{ name: "list_places", arguments: {} }],
+      (b) => [{ name: "place_details", arguments: { places: ["Butterfly Beach", "Cabo de Rama Fort", "Agonda Beach"].map((n) => named(b, n)) } }],
+      // Some models send the list as text.
+      (b) => [{ name: "suggest_changes", arguments: { title: "Day 2", changes: JSON.stringify([{ do: "put", places: [named(b, "Cabo de Rama Fort"), named(b, "Agonda Beach")], day: 2 }]) } }],
+      say("Two places."),
+    ];
+    const m = await ask("Plan day 2", { tripId: own });
+    const first = heard.length - 1;
+    assert.match(lastTold(first - 1), /Butterfly Beach[\s\S]*?On each day: .*Day 2 fits/, "the boat isn't held against a day with nothing on it");
+    assert.deepEqual(m.offer!.lines.slice(0, 2), ["Add Cabo de Rama Fort to Day 2, Sun 24", "Add Agonda Beach to Day 2, Sun 24"]);
+    const hint = /^NOT READY YET\. They also picked (.+?), which has no day yet and does fit Day 2: .*back by \d+:\d\d [ap]m/.exec(lastTold(first));
+    assert.ok(hint, lastTold(first));
+
+    turns = [[{ name: "list_places", arguments: {} }], (b) => [{ name: "suggest_changes", arguments: { title: "Day 2", changes: [{ do: "put", places: [hint[1], "Cabo de Rama Fort", "Agonda Beach"].map((n) => named(b, n)), day: 2 }] } }], say("Three.")];
+    const fuller = (await ask("And the other one", { tripId: own })).offer!.effects[0];
+    assert.equal(fuller.brings.filter((x) => !/No road goes here/.test(x)).length, 0, fuller.brings.join());
+  });
+
+  it("keeps a place for the sunset when told to", async () => {
+    const own = await saveGoa(me);
+    turns = [[{ name: "list_places", arguments: { name: "Agonda" } }], (b) => [{ name: "suggest_changes", arguments: { title: "Sunset", changes: [{ do: "put", place: refOf(b.messages.at(-1)!.content, "Agonda Beach"), day: 2, sunset: true }] } }], say("At sunset.")];
+    const m = await ask("Agonda for the sunset", { tripId: own });
+    assert.equal(m.offer!.lines[0], "Add Agonda Beach to Day 2, Sun 24, for the sunset");
+    const at = m.offer!.effects[0].plan!.find((p) => p.name === "Agonda Beach")!.time;
+    assert.ok(at >= "16:00" && at < "18:15", at);
   });
 
   it("several changes are one undo", async () => {
@@ -295,6 +332,15 @@ describe("Ask Trippin", () => {
     turns = [() => ((ahead = 60_000), [{ name: "list_places", arguments: {} }]), say("Done.")];
     assert.equal((await ask("Plan it all")).text, "Done.");
     assert.ok(heard[0].body.tools.length > 1);
+    assert.deepEqual(heard[1].body.tools.map((x) => x.name), ["reply"]);
+  });
+
+  it("doesn't start another slow look when the answer would come too late", async (t) => {
+    const clock = Date.now;
+    let ahead = 0;
+    t.mock.method(Date, "now", () => clock() + ahead);
+    turns = [() => ((ahead = 35_000), [{ name: "list_places", arguments: {} }]), say("Done.")];
+    assert.equal((await ask("Plan it all")).text, "Done.");
     assert.deepEqual(heard[1].body.tools.map((x) => x.name), ["reply"]);
   });
 

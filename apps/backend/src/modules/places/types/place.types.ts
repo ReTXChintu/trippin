@@ -29,6 +29,8 @@ export interface PlaceReview {
 export interface PlaceAccess {
   by: "road" | "walk" | "boat" | "unsure";
   how?: string;
+  /** One way, from where the car stops. */
+  minutes?: number;
 }
 
 export interface Place {

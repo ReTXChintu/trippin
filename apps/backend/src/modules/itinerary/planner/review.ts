@@ -127,7 +127,8 @@ function issuesFor(day: ItineraryDay, env: EngineEnv, sunset: number | undefined
     }
 
     if (isSight(stop) && place && noRoad(place) && !stop.status) {
-      const how = place.access?.how ? ` ${place.access.how}.` : "";
+      const way = place.access?.by === "boat" ? "by boat" : "on foot";
+      const how = `${place.access?.how ? ` ${place.access.how}.` : ""}${place.access?.minutes ? ` About ${spell(place.access.minutes)} ${way} each way is counted in.` : ""}`;
       const dark = sunset !== undefined && end > sunset - BACK_BEFORE_DARK;
       issues.push({
         stopId: stop.id,
@@ -347,7 +348,7 @@ function checksFor(days: ItineraryDay[], reviews: DayReview[], optional: Optiona
         dayNumber: day.dayNumber,
         stopId: stop.id,
         title: `No road to ${stop.placeName}, ${name}`,
-        detail: `${issue.text.replace("No road goes here.", "").trim()} The travel time shown is by road, so allow more.`.trim(),
+        detail: `${issue.text.replace("No road goes here.", "").trim()}`.trim(),
       });
     }
 

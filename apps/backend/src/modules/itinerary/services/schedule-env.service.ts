@@ -4,8 +4,8 @@ import { PlacesService } from "@/modules/places/services/places.service";
 import { mapSearchResultToPlace } from "@/modules/places/utils/google-places.mapper";
 import { PlaceCacheRepository } from "@/repositories/place-cache.repository";
 import { estimateTravelLookup, isEatery, type EngineEnv } from "@/modules/itinerary/services/itinerary-engine.service";
-import { isUntouchedMeal, neighbours } from "@/modules/itinerary/planner/meals";
-import { contextForDay } from "@/modules/itinerary/planner/schedule";
+import { isEmptyMeal, neighbours } from "@/modules/itinerary/planner/meals";
+import { contextForDay, withLastStretch } from "@/modules/itinerary/planner/schedule";
 import type { ItineraryDay } from "@/modules/itinerary/types";
 import type { Place } from "@/modules/places/types/place.types";
 import type { Trip } from "@/modules/trips/types/trip.types";
@@ -44,10 +44,12 @@ export async function buildEnv(trip: Trip, placeIds: string[], extraPlaces: Plac
     googleMapsKey = undefined;
   }
 
+  const road = estimateTravelLookup(trip.transportationMode);
   return {
     trip,
     placesById,
-    travel: estimateTravelLookup(trip.transportationMode),
+    road,
+    travel: withLastStretch(road, placesById.values()),
     foodPlaces,
     mealWishes: new Set(wishes),
     googleMapsKey,
@@ -66,7 +68,7 @@ export async function findFoodForEmptyMeals(days: ItineraryDay[], env: ScheduleE
   for (const day of days) {
     const start = contextForDay(env, day).startPoint;
     day.stops.forEach((stop, i) => {
-      if (!isUntouchedMeal(stop) || stop.placeId) return;
+      if (!isEmptyMeal(stop)) return;
       const { from, to } = neighbours(day, i, start);
       const at = from ?? to;
       if (at && !spots.some((s) => haversineKm(s.at, at) < SAME_AREA_KM)) {

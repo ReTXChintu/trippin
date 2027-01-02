@@ -109,7 +109,7 @@ export function placeLine(t: OpenTrip, place: Place): string {
     place.rating ? `${place.rating}${place.userRatingCount ? ` from ${place.userRatingCount} reviews` : ""}` : "",
     `about ${spell(visitMinutes(place, undefined, t.trip.travelStyle))}`,
     place.entryFee ? `entry ${said(place.entryFee, 40)}` : "",
-    noRoad(place) ? `NO ROAD: ${said(place.access?.how, 160) || (place.access?.by === "boat" ? "by boat" : "on foot")}` : "",
+    noRoad(place) ? `NO ROAD: ${said(place.access?.how, 160) || (place.access?.by === "boat" ? "by boat" : "on foot")}${place.access?.minutes ? `, about ${spell(place.access.minutes)} each way, which is counted in every travel time` : ""}` : "",
   ].filter(Boolean);
   return `${t.refs.place(id)} ${said(place.name, 80)} (${facts.join(", ")})${day ? `, on Day ${day.dayNumber}` : isPicked(t, id) ? ", picked, no day yet" : ""}`;
 }

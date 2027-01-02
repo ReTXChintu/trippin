@@ -1,12 +1,19 @@
-import { haversineKm } from "@/utils/geo";
+import { haversineKm, minutesToTime } from "@/utils/geo";
 import type { AssistantOffer } from "@/models/AssistantChat";
 import { getUserApiKeys } from "@/lib/services/trip-api-keys.service";
 import { basisOf, changePlan, effectsOf, planChanges, type PlanChange } from "@/modules/assistant/changes";
 import { at, dayName, isPicked, placeLine, said, spell, type OpenTrip } from "@/modules/assistant/brief";
 import { getFits, type IdeaFit } from "@/modules/itinerary/services/itinerary-review.service";
 import { settleDays } from "@/modules/itinerary/services/itinerary.service";
-import { placeKind, type PlaceKind } from "@/modules/itinerary/planner/place-profile";
-import { learnAccess } from "@/modules/places/services/place-access.service";
+import { orderDay } from "@/modules/itinerary/planner/order";
+import { withLastStretch, type EngineEnv } from "@/modules/itinerary/planner/schedule";
+import type { ItineraryDay } from "@/modules/itinerary/types";
+import { reviewDay } from "@/modules/itinerary/planner/review";
+import { placeToStop } from "@/modules/itinerary/planner/allocate";
+import { paceScore, TOO_MUCH_FROM } from "@/modules/itinerary/planner/pace";
+import { isClosedOnDate } from "@/modules/places/utils/opening-hours.utils";
+import { noRoad, placeKind, placeProfile, type PlaceKind } from "@/modules/itinerary/planner/place-profile";
+import { knowsAccess, learnAccess } from "@/modules/places/services/place-access.service";
 import { PlacesService } from "@/modules/places/services/places.service";
 import { mapSearchResultToPlace } from "@/modules/places/utils/google-places.mapper";
 import { getBudgetSummary } from "@/modules/trips/services/trip-budget.service";
@@ -81,7 +88,7 @@ const CHANGE: Tool[] = [
   {
     name: "suggest_changes",
     description:
-      "Works out changes to the plan and offers them with a Do it button. Nothing is saved until the person presses it. Says what each day becomes. Calling it again replaces the offer.\nEach change has `do` and its own fields:\nput: place (p4) or stop (d2s3), day, and position (1 = first) only if the order matters. Adds it, or moves it from wherever it is.\nremove: stop.\nminutes: stop, minutes. How long to stay.\ntime: stop, time (HH:mm) for a fixed start, or no time to let it float.\npin: stop, on (true or false).\norder: day, stops in the new order.\nstart: day, time. When the day begins.\ntidy: day, how: order (best order), later (sleep in), drive (less driving), easy (fewer stops), beach (more beach), cheap (cheaper).\neat: stop (a meal), place (a restaurant).\nadd: day, name, minutes, time (optional). Something that isn't a place, like a rest.\nmeals: day. Adds breakfast, lunch and dinner where the day has room and doesn't have them, with a restaurant each. A day that had nothing on it gets them by itself.",
+      "Works out changes to the plan and offers them with a Do it button. Nothing is saved until the person presses it. Says what each day becomes. Calling it again replaces the offer.\nEach change has `do` and its own fields:\nput: place (p4) or stop (d2s3), day, or places ([p4, p7, p9]) to fill a day in one change, which is the way to plan several days; position (1 = first) only if they asked for that order, and time only when it has to be then (a booking, or hours you know and Trippin doesn't, like a morning market). sunset: true keeps it for the sunset, however long that is to wait; never use time for that. Adds it, or moves it from wherever it is. Without positions, a day that was empty is put in the best order by itself: opening hours, heat, sunset, boats and roads all count.\nremove: stop.\nminutes: stop, minutes. How long to stay.\ntime: stop, time (HH:mm) for a fixed start, or no time to let it float.\npin: stop, on (true or false).\norder: day, stops in the new order.\nstart: day, time. When the day begins.\ntidy: day, how: order (best order), later (sleep in), drive (less driving), easy (fewer stops), beach (more beach), cheap (cheaper).\neat: stop (a meal), place (a restaurant).\nadd: day, name, minutes, time (optional). Something that isn't a place, like a rest.\nmeals: day. Adds breakfast, lunch and dinner where the day has room and doesn't have them, with a restaurant each. which: only some of them. time: when that one meal is, like dinner once friends have arrived. A day that had nothing on it gets its meals by itself, so this is for a fixed time or for days that have places already.",
     parameters: params(
       {
         title: text("What it does, in a few words, like 'Make Day 4 lighter'"),
@@ -90,21 +97,24 @@ const CHANGE: Tool[] = [
             {
               do: { type: "string", enum: ["put", "remove", "minutes", "time", "pin", "order", "start", "tidy", "eat", "add", "meals"] },
               place: { type: "string" },
+              places: { type: "array", items: { type: "string" } },
               stop: { type: "string" },
               day: { type: "integer" },
               position: { type: "integer" },
+              sunset: { type: "boolean" },
               minutes: { type: "integer" },
               time: text("HH:mm, 24-hour"),
               on: { type: "boolean" },
               stops: { type: "array", items: { type: "string" } },
               how: { type: "string", enum: ["order", "later", "drive", "easy", "beach", "cheap"] },
               name: { type: "string" },
+              which: { type: "array", items: { type: "string", enum: ["breakfast", "lunch", "dinner"] } },
             },
             ["do"],
           ),
           "In the order they should happen",
         ),
-        meals: { type: "boolean", description: "false only when they don't want meals on days that were empty" },
+        meals: { type: "boolean", description: "Leave this out. false only when the person said in so many words that they want no meals on the plan." },
       },
       ["title", "changes"],
     ),
@@ -121,11 +131,23 @@ export const toolsFor = (t: OpenTrip | null): Tool[] => (!t ? [REPLY] : t.role =
 /** What the tools leave behind for the answer. */
 export interface Findings {
   offer?: AssistantOffer;
+  /** It was told about a pick that still fits. */
+  reminded?: boolean;
   searches: number;
 }
 
 type Args = Record<string, unknown>;
-const many = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
+/** A list, also when the model wrote the list as text. */
+const many = (v: unknown): unknown[] => {
+  if (typeof v === "string" && /^\s*[[{]/.test(v)) {
+    try {
+      return many(JSON.parse(v));
+    } catch {
+      return [v];
+    }
+  }
+  return Array.isArray(v) ? v : v ? [v] : [];
+};
 
 export async function runTool(t: OpenTrip, name: string, args: Args, found: Findings): Promise<string> {
   switch (name) {
@@ -272,10 +294,18 @@ function readChanges(t: OpenTrip, raw: unknown): { changes: PlanChange[] } | { w
   const wrong: string[] = [];
   const stop = (ref: unknown) => t.refs.id(ref, "d") ?? (wrong.push(`${String(ref)} is not a stop on the plan`), undefined);
   const place = (ref: unknown) => t.refs.id(ref, "p") ?? (wrong.push(`${String(ref)} is not a known place`), undefined);
-  const list = many(raw).map((c) => {
+  // Several places for one day in one go is as many puts.
+  const each = many(raw).flatMap((c) => {
+    const { places, ...rest } = (c ?? {}) as Args;
+    const several = many(places);
+    return several.length ? several.map((p) => ({ ...rest, place: p })) : [rest];
+  });
+  const list = each.map((c) => {
     const { place: p, stop: s, stops, ...rest } = (c ?? {}) as Args;
     return {
       ...rest,
+      // "add" is for what isn't a place, and they mix the two up.
+      ...(rest.do === "add" && p ? { do: "put" } : {}),
       ...(p ? { placeId: place(p) } : {}),
       ...(s ? { stopId: stop(s) } : {}),
       ...(stops ? { stopIds: many(stops).map(stop).filter(Boolean) } : {}),
@@ -293,7 +323,7 @@ const ACCESS_WAIT_MS = 12_000;
 
 /** Makes sure the planner knows how these places are reached, as far as that can be found out. */
 async function knowAccess(t: OpenTrip, ids: string[]): Promise<void> {
-  const unknown = ids.filter((id) => t.places.has(id) && !t.places.get(id)!.access);
+  const unknown = ids.filter((id) => t.places.has(id) && !knowsAccess(t.places.get(id)!));
   if (!unknown.length) return;
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([learnAccess(unknown.map((id) => t.places.get(id)!)), new Promise<void>((done) => (timer = setTimeout(done, ACCESS_WAIT_MS)))]);
@@ -307,12 +337,79 @@ async function knowAccess(t: OpenTrip, ids: string[]): Promise<void> {
   }
 }
 
+/** When the same stops would make a clearly better day in another order, that order, in words. */
+function betterOrder(day: ItineraryDay, env: EngineEnv): string | null {
+  const { day: best, before, after } = orderDay(day, env);
+  const names = (d: ItineraryDay) => d.stops.filter((s) => s.placeId && s.stopType !== "meal" && s.stopType !== "transfer" && s.stopType !== "return").map((s) => `${s.placeName}${s.forSunset ? " at sunset" : ""}`);
+  if (before - after < CLEARLY_BETTER || names(best).join() === names(day).join()) return null;
+  return `Day ${day.dayNumber} is clearly better in this order: ${names(best).join(", ")}. Unless they asked for the other order, offer it again with tidy order, or without positions.`;
+}
+const CLEARLY_BETTER = 30;
+const TOO_MUCH_ROAD = 200;
+
+/** Half a day with nothing in it, and a sunset nobody is anywhere for. Often that is just right. */
+function leftOver(day: ItineraryDay, env: EngineEnv): string[] {
+  const r = reviewDay(day, env);
+  const out = r.gaps.filter((g) => g.minutes >= 180).map((g) => {
+    const next = g.beforeStopId === "home" ? undefined : day.stops.find((s) => s.id === g.beforeStopId);
+    return `${spell(g.minutes)} free before ${next ? `${next.placeName} at ${at(next.arrivalTime)}` : "going back"}`;
+  });
+  const sights = day.stops.filter((s) => s.placeId && s.stopType !== "meal" && s.stopType !== "return" && s.stopType !== "transfer");
+  const forIt = sights.filter((s) => { const p = env.placesById.get(s.placeId); return p && placeProfile(p, s.stopType).sunset; });
+  if (r.sunset && forIt.length && !sights.some((s) => s.forSunset)) out.push(`nobody sees the sunset at ${at(r.sunset)}, though ${forIt.map((s) => s.placeName).join(" and ")} would be good for it`);
+  const road = r.driveMinutes - sights.reduce((n, s) => n + 2 * (env.placesById.get(s.placeId)?.access?.minutes ?? 0), 0);
+  if (road > TOO_MUCH_ROAD) out.push(`${spell(road)} in the car is too much for one day, so leave out the place that is furthest away`);
+  return out.length ? [`Day ${day.dayNumber} also: ${out.join("; ")}. Fine when they want it light; otherwise put it right, with sunset: true on that place, a later start or one more pick, or tell them.`] : [];
+}
+
+/** Spreading a whole trip takes long enough, and every pick has been weighed for it. */
+const FEW_DAYS = 3;
+/** Each one measures its roads, so only the likeliest are tried. */
+const TRY_PICKS = 3;
+
+/** A pick that got no day although it would have fitted one that was just filled. Only the best one. */
+async function wouldFit(t: OpenTrip, days: ItineraryDay[], env: EngineEnv): Promise<string[]> {
+  if (days.length > FEW_DAYS) return [];
+  const used = new Set([...t.plan.days.filter((d) => !days.some((x) => x.dayNumber === d.dayNumber)), ...days].flatMap((d) => d.stops.map((s) => s.placeId)));
+  const isSight = (s: ItineraryDay["stops"][number]) => s.placeId && s.stopType !== "meal" && s.stopType !== "return" && s.stopType !== "transfer";
+  const trouble = (d: ItineraryDay) => reviewDay(d, env).issues.filter((i) => i.level !== "note").length;
+  const sunsets = (d: ItineraryDay) => d.stops.filter((s) => s.forSunset).length;
+  for (const day of days) {
+    const was = t.plan.days.find((d) => d.dayNumber === day.dayNumber);
+    if (was?.stops.some(isSight) || day.stops.filter(isSight).length < 2) continue;
+    const picks = (t.legs.find((l) => l.id === day.legId) ?? t.legs[0])?.selectedPlaceIds ?? [];
+    const free = picks.filter((id) => !used.has(id)).flatMap((id) => env.placesById.get(id) ?? []).filter((p) => p.coordinates && knowsAccess(p) && !isClosedOnDate(p, day.date)).sort((a, b) => score(b) - score(a));
+    let tries = 0;
+    for (const p of free) {
+      const stop = placeToStop(p, t.trip, day.legId);
+      const end = day.stops.findIndex((s) => s.stopType === "return");
+      const before = end < 0 ? day.stops.length : end;
+      const fuller = orderDay({ ...day, stops: [...day.stops.slice(0, before), stop, ...day.stops.slice(before)] }, env).day;
+      const byBoat = noRoad(p) ? 2 * (p.access?.minutes ?? 0) : 0;
+      const good = (d: ItineraryDay) => {
+        const r = reviewDay(d, env);
+        return trouble(d) <= trouble(day) && sunsets(d) >= sunsets(day) && paceScore(r) < TOO_MUCH_FROM && r.driveMinutes - byBoat <= TOO_MUCH_ROAD;
+      };
+      if (!good(fuller)) continue;
+      if (++tries > TRY_PICKS) break;
+      // A first guess at the roads isn't enough to say that something fits.
+      const real = (await settleDays(env, t.plan.days.map((d) => (d.dayNumber === day.dayNumber ? fuller : d)), new Set([day.dayNumber]), new Set())).find((d) => d.dayNumber === day.dayNumber);
+      if (!real || !good(real)) continue;
+      const r = reviewDay(real, env);
+      const howFull = r.verdict === "Full" ? "a full day, which is a good day out and not too much" : `the day becomes ${r.verdict}`;
+      return [`They also picked ${said(p.name, 60)}, which has no day yet and does fit Day ${day.dayNumber}: ${howFull}, back by ${at(minutesToTime(r.endMin % 1440))}, without new problems${byBoat ? " and with the boat or path counted in" : ""}.`];
+    }
+  }
+  return [];
+}
+
 async function suggestChanges(t: OpenTrip, args: Args, found: Findings): Promise<string> {
   const read = readChanges(t, args.changes);
   if ("wrong" in read) return `Not offered. ${read.wrong}.`;
   await knowAccess(t, [...new Set([...read.changes.flatMap((c) => ("placeId" in c && c.placeId ? [c.placeId] : [])), ...t.plan.days.flatMap((d) => d.stops.map((s) => s.placeId))])].filter(Boolean));
   // A place from the ideas isn't loaded with the plan: the planner has to know it.
-  const env = { ...t.env, placesById: new Map([...t.places, ...t.env.placesById]) };
+  const placesById = new Map([...t.places, ...t.env.placesById]);
+  const env = { ...t.env, placesById, travel: withLastStretch(t.env.road ?? t.env.travel, placesById.values()) };
   const next = changePlan(t.plan, env, read.changes, args.meals !== false);
   if (!next.lines.length) return `Not offered. ${next.refused.join(" ")}`;
   // What is shown is what gets saved: real roads and real restaurants, not a first guess.
@@ -326,6 +423,7 @@ async function suggestChanges(t: OpenTrip, args: Args, found: Findings): Promise
     if (p && !t.places.has(s.placeId)) t.places.set(s.placeId, p);
   }
   const effects = effectsOf(t.plan.days, days, env);
+  const better = days.flatMap((d) => betterOrder(d, env) ?? []);
   found.offer = {
     kind: "plan",
     title: said(String(args.title ?? ""), 80) || "Change the plan",
@@ -339,10 +437,16 @@ async function suggestChanges(t: OpenTrip, args: Args, found: Findings): Promise
     basis: basisOf(t.trip, t.plan.days, [...numbers]),
   };
   const tell = (n: { verdict: string; stops: number; driveMinutes: number; ends: string }) => (n.ends ? `${n.verdict}, ${n.stops} stops, ${spell(n.driveMinutes)} travelling, ends ${at(n.ends)}` : "empty");
+  // Said first, and once: at the end of a long answer it gets read as a remark.
+  const missing = found.reminded ? [] : await wouldFit(t, days, env);
+  if (missing.length) found.reminded = true;
   return [
+    ...missing.map((m) => `NOT READY YET. ${m} Call suggest_changes again now with everything in this offer and that place as well. Only leave it out when they asked for an easy or unhurried day there, or can't or won't go to such a place. A full day, a boat or a long drive that is counted in already is not a reason.`),
     `Offered with a Do it button: ${next.lines.join("; ")}.`,
     ...next.refused.map((r) => `Left out: ${r}`),
     ...effects.map((e) => `Day ${e.dayNumber}, ${dayName(e.date)}: was ${tell(e.before)}. Becomes ${tell(e.after)}: ${(e.plan ?? []).map((s) => `${at(s.time)} ${s.name}`).join(", ")}.${e.brings.length ? ` New problems: ${e.brings.join(" ")}` : ""}${e.solves.length ? ` Solves: ${e.solves.join(" ")}` : ""}`),
+    ...better,
+    ...days.flatMap((d) => leftOver(d, env)),
   ].join("\n");
 }
 

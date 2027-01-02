@@ -10,6 +10,8 @@ const MAX_DETOUR: Record<MealType, number> = { breakfast: 12, lunch: 20, tiffin:
 /** One the traveller picked themselves is worth going a little further for. */
 const WISH_DETOUR = 35;
 
+const MAX_TO_BREAKFAST = 20;
+
 const NOT_FOR_A_MEAL = /^(lodging|hotel|gas_station|grocery_store|supermarket|convenience_store|liquor_store|night_club)$/;
 const BREAKFAST_TYPES = /^(cafe|bakery|coffee_shop|breakfast_restaurant|brunch_restaurant|juice_shop|south_indian_restaurant|indian_restaurant|vegetarian_restaurant)$/;
 const SWEET_TYPES = /^(dessert_shop|ice_cream_shop|confectionery|bakery|coffee_shop|tea_house|juice_shop)$/;
@@ -65,6 +67,8 @@ export function pickRestaurant(args: {
     if (cheaperThan !== undefined && (price === undefined || price >= cheaperThan)) continue;
 
     const there = from ? env.travel(from, place.coordinates).minutes : 0;
+    // Nobody wants to drive for an hour before the first coffee.
+    if (mealType === "breakfast" && !wish && there > MAX_TO_BREAKFAST) continue;
     const onward = to ? env.travel(place.coordinates, to).minutes : 0;
     const detour = Math.max(0, there + onward - straight);
     if (detour > (wish ? WISH_DETOUR : MAX_DETOUR[mealType])) continue;
@@ -92,6 +96,9 @@ export function pickRestaurant(args: {
 export function isUntouchedMeal(stop: ItineraryStop): boolean {
   return stop.stopType === "meal" && !stop.fixedStartTime && !stop.status && !stop.locked && (!stop.placeId || Boolean(stop.autoPicked));
 }
+
+/** A meal with nowhere picked, also one that has to be at a certain time. */
+export const isEmptyMeal = (stop: ItineraryStop): boolean => stop.stopType === "meal" && !stop.placeId && !stop.status && !stop.locked;
 
 export function atRestaurant(stop: ItineraryStop, place: Place): ItineraryStop {
   return {
@@ -122,12 +129,11 @@ export function fillMeals(
   const ctx = contextForDay(env, day);
   let current = day;
 
-  for (const id of day.stops.filter(isUntouchedMeal).map((s) => s.id)) {
+  for (const id of day.stops.filter(opts.onlyEmpty ? isEmptyMeal : isUntouchedMeal).map((s) => s.id)) {
     const index = current.stops.findIndex((s) => s.id === id);
     const meal = current.stops[index];
     if (!meal) continue;
     if (opts.onlyBroken && !meal.placeId) continue;
-    if (opts.onlyEmpty && meal.placeId) continue;
     const { from, to } = neighbours(current, index, ctx.startPoint);
 
     if (opts.onlyBroken && meal.coordinates) {

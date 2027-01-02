@@ -28,7 +28,8 @@ export const ASKS_PER_DAY = 60;
 /** Rounds of looking things up before it has to answer. */
 const MAX_ROUNDS = 7;
 /** After this long it has to answer with what it knows: the phone app stops waiting at 90 seconds. */
-const WRAP_UP_MS = 45_000;
+const WRAP_UP_MS = 40_000;
+const ANSWER_BY_MS = 50_000;
 const KEEP = 80;
 /** How much of the talk it remembers. */
 const REMEMBER = 12;
@@ -191,9 +192,13 @@ export async function ask(userId: string, raw: unknown): Promise<Result<Talk>> {
     // Planning a trip is hard, so it gets the stronger model. Always the panel's AI, never someone's own key.
     const tier = t ? "smart" : "fast";
     const started = Date.now();
+    let slowest = 0;
     for (let round = 1; round <= MAX_ROUNDS && !answer; round++) {
-      const last = round === MAX_ROUNDS || Date.now() - started > WRAP_UP_MS;
+      const asked = Date.now();
+      // One more look may take as long as the slowest so far, and the answer itself comes after that.
+      const last = round === MAX_ROUNDS || asked - started > WRAP_UP_MS || asked - started + slowest > ANSWER_BY_MS;
       const got: AiAnswer = await ai.generate({ tier, messages, tools: last ? [REPLY] : all, temperature: 0.4, maxTokens: 3000 }, { user: userId });
+      slowest = Math.max(slowest, Date.now() - asked);
       const reply = got.toolCalls.find((c) => c.name === REPLY.name);
       const work = got.toolCalls.filter((c) => c !== reply);
       // Answering in the same breath as looking something up: the answer can't know what it found.

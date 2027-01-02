@@ -27,6 +27,7 @@ import {
   type LegZones,
 } from "@/modules/itinerary/services/itinerary-engine.service";
 import { fillMeals } from "@/modules/itinerary/planner/meals";
+import { withLastStretch } from "@/modules/itinerary/planner/schedule";
 import { changeDay } from "@/modules/itinerary/planner/change-day";
 import { placeOnDay } from "@/modules/itinerary/planner/place-on-day";
 import { runLate } from "@/modules/itinerary/planner/late";
@@ -134,27 +135,43 @@ async function retimeWithRoutes(
   const targets = days.filter((d) => !opts.dayNumbers || opts.dayNumbers.has(d.dayNumber));
   if (targets.length === 0) return { days, dropped: [] };
 
-  let routedEnv: EngineEnv = env;
-  if (env.googleMapsKey) {
-    try {
-      const measured = await measureDayHops(env.trip, targets.filter(isSchedulable), env.googleMapsKey);
-      if (measured.size > 0) routedEnv = { ...env, travel: travelLookupWithRoutes(env.travel, measured) };
-    } catch {
-      // Best-effort: estimates are still a usable schedule.
-    }
-  }
-
   const dropped: ItineraryStop[] = [];
   const targetNumbers = new Set(targets.map((d) => d.dayNumber));
-  const next = days.map((day) => {
-    if (!targetNumbers.has(day.dayNumber)) return day;
-    const result = retimeDay(day, routedEnv, { strict: opts.strict });
-    dropped.push(...result.dropped);
-    return result.day;
-  });
+  const measured = new Map<string, { minutes: number; km: number }>();
+  let next = days;
+  // Meals go by the clock, so real times can put lunch between two other stops than before, and
+  // those roads aren't measured yet. Once more or twice settles it.
+  for (let round = 0; round < MEASURE_ROUNDS; round++) {
+    const known = measured.size;
+    if (env.googleMapsKey) {
+      try {
+        const hops = await measureDayHops(env.trip, next.filter((d) => targetNumbers.has(d.dayNumber) && isSchedulable(d)), env.googleMapsKey);
+        for (const [key, hop] of hops) measured.set(key, hop);
+      } catch {
+        // Best-effort: estimates are still a usable schedule.
+      }
+    }
+    if (round > 0 && measured.size === known) break;
+    const routed = measured.size > 0 ? withRoutes(env, measured) : env;
+    next = next.map((day) => {
+      if (!targetNumbers.has(day.dayNumber)) return day;
+      const result = retimeDay(day, routed, { strict: opts.strict });
+      dropped.push(...result.dropped);
+      return result.day;
+    });
+    if (!measured.size) break;
+  }
 
   return { days: next, dropped };
 }
+
+const MEASURE_ROUNDS = 4;
+
+/** Real roads where they are known, and the boat or the path after them. */
+const withRoutes = (env: EngineEnv, measured: Map<string, { minutes: number; km: number }>): EngineEnv => ({
+  ...env,
+  travel: withLastStretch(travelLookupWithRoutes(env.road ?? env.travel, measured), env.placesById.values()),
+});
 
 /** Days as they will be saved: a restaurant that no longer works out gets another in its place, the
  * meals of `meals` days get one, and the times are by the real roads. Whoever shows a change before
@@ -1544,7 +1561,7 @@ export async function replanFromNow(
   if (env.googleMapsKey) {
     try {
       const measured = await measureDayHops(trip, [day], env.googleMapsKey);
-      if (measured.size > 0) routedEnv = { ...env, travel: travelLookupWithRoutes(env.travel, measured) };
+      if (measured.size > 0) routedEnv = withRoutes(env, measured);
     } catch {
       // estimates are fine
     }

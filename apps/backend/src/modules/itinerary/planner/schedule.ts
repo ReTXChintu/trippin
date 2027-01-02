@@ -23,7 +23,7 @@ import {
   minutesToTime,
   parseTimeToMinutes,
 } from "@/utils/geo";
-import { minutesFromBest, placeProfile, type PlaceProfile } from "@/modules/itinerary/planner/place-profile";
+import { minutesFromBest, noRoad, placeProfile, type PlaceProfile } from "@/modules/itinerary/planner/place-profile";
 import { sunTimes, type SunTimes } from "@/modules/itinerary/planner/sun";
 import { getLegDayBounds, type LegDayBounds } from "@/modules/itinerary/utils/leg-day-bounds.utils";
 import {
@@ -96,6 +96,18 @@ export function travelLookupWithRoutes(
   });
 }
 
+/** A boat or a path at the end of the road takes time too, there and back. */
+export function withLastStretch(travel: TravelLookup, places: Iterable<Place>): TravelLookup {
+  const extra = new Map<string, number>();
+  for (const p of places) if (p.coordinates && noRoad(p) && p.access?.minutes) extra.set(coordKey(p.coordinates), p.access.minutes);
+  if (extra.size === 0) return travel;
+  return remember((from, to) => {
+    const hop = travel(from, to);
+    const more = sameSpot(from, to) ? 0 : (extra.get(coordKey(from)) ?? 0) + (extra.get(coordKey(to)) ?? 0);
+    return more ? { ...hop, minutes: hop.minutes + more } : hop;
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Meals
 // ---------------------------------------------------------------------------------------------
@@ -162,6 +174,8 @@ export interface EngineEnv {
   trip: Trip;
   placesById: Map<string, Place>;
   travel: TravelLookup;
+  /** The same without the boat or the path at the end of a road. */
+  road?: TravelLookup;
   /** Day-trip areas per city (legId) with their centres and fixed dates; see `withDayTripZones`. */
   legZones?: Map<string, LegZones>;
   /** Restaurants already known for this trip, for giving meals a real place. */
@@ -645,7 +659,8 @@ export function walkDay(sequence: ItineraryStop[], ctx: DayContext, opts: WalkOp
   const sunsetStart = (stop: ItineraryStop, profile: PlaceProfile, arrive: number, rest: ItineraryStop[]): number | null => {
     if (sunset === undefined || !profile.sunset || arrive > sunset - 5) return null;
     const start = Math.max(arrive, Math.floor((sunset + AFTER_SUNSET - stop.visitDurationMinutes) / 5) * 5);
-    if (start - arrive > MAX_SUNSET_HOLD) return null;
+    // Once it is there for the sunset it stays that way, however quiet the day before it is.
+    if (start - arrive > MAX_SUNSET_HOLD && !stop.forSunset) return null;
     let clock = arrive + stop.visitDurationMinutes;
     let from = stop.coordinates;
     for (const later of rest) {
@@ -741,6 +756,10 @@ export function walkDay(sequence: ItineraryStop[], ctx: DayContext, opts: WalkOp
   /** When `stop` would start and end if it were done next. */
   const projected = (stop: ItineraryStop): { start: number; end: number } => {
     const arrive = roundUp5(t + hopTo(stop.coordinates).minutes);
+    if (stop.fixedStartTime) {
+      const fixed = Math.max(arrive, parseTimeToMinutes(stop.fixedStartTime));
+      return { start: fixed, end: fixed + stop.visitDurationMinutes };
+    }
     const profile = profileFor(stop);
     const place = stop.placeId ? placesById.get(stop.placeId) : undefined;
     const wanted =
@@ -787,8 +806,14 @@ export function walkDay(sequence: ItineraryStop[], ctx: DayContext, opts: WalkOp
 
   for (const [i, stop] of flexible.entries()) {
     // Booked slots come first whenever doing this stop next would collide with them.
-    while (anchors.length > 0 && parseTimeToMinutes(anchors[0].fixedStartTime!) < projected(stop).end) {
-      placeAnchor(anchors.shift()!);
+    // One that waits for the sunset lets everything booked before that go first.
+    while (anchors.length > 0) {
+      const profile = profileFor(stop);
+      const held = profile ? sunsetStart(stop, profile, roundUp5(t + hopTo(stop.coordinates).minutes), flexible.slice(i + 1)) : null;
+      if (parseTimeToMinutes(anchors[0].fixedStartTime!) >= (held !== null ? held + stop.visitDurationMinutes : projected(stop).end)) break;
+      const next = anchors.shift()!;
+      if (next.stopType !== "meal") insertDueMeals(next, flexible.slice(i));
+      placeAnchor(next);
     }
 
     if (stop.stopType === "meal") {
@@ -805,6 +830,13 @@ export function walkDay(sequence: ItineraryStop[], ctx: DayContext, opts: WalkOp
     // Lunch before an evening booking, not after it.
     const next = anchors.shift()!;
     if (next.stopType !== "meal") insertDueMeals(next, []);
+    else {
+      // Lunch before a dinner that is fixed for the evening, too.
+      const until = parseTimeToMinutes(next.fixedStartTime!);
+      for (const m of ["lunch", "tiffin"] as const) {
+        if (autoMealTypes.has(m) && m !== next.mealType && Math.max(t, MEAL_RULES[m].earliestMin) + MEAL_RULES[m].durationMin <= until) placeAutoMeal(m);
+      }
+    }
     placeAnchor(next);
   }
 
@@ -881,15 +913,15 @@ const EARLIEST_START = 7 * 60;
 
 /** Re-times a stored day in its current order. Non-strict by default: user edits never lose stops. */
 /** Gives a day the meals it has room for and doesn't have yet, each at its own time. One that would
- * only come out late is left out. */
-export function addMeals(day: ItineraryDay, env: EngineEnv): { day: ItineraryDay; added: MealType[] } {
+ * only come out late is left out. `only` names the meals to add; with one of them `at` fixes when. */
+export function addMeals(day: ItineraryDay, env: EngineEnv, { only, at }: { only?: MealType[]; at?: string } = {}): { day: ItineraryDay; added: MealType[] } {
   const ctx = contextForDay(env, day);
   const has = new Set(day.stops.map((s) => s.mealType));
-  let fresh = AUTO_MEALS.filter((m) => !has.has(m) && mealFitsDay(m, ctx.bounds)).map((m) => makeMealStop(m, day.legId));
+  let fresh = (only ?? AUTO_MEALS).filter((m) => !has.has(m) && (at || mealFitsDay(m, ctx.bounds))).map((m) => ({ ...makeMealStop(m, day.legId), fixedStartTime: only?.length === 1 ? at : undefined }));
   while (fresh.length > 0) {
     const lead = day.stops.filter((s) => s.stopType === "transfer");
     const next = retimeDay({ ...day, stops: [...lead, ...fresh, ...day.stops.filter((s) => s.stopType !== "transfer")] }, env).day;
-    const late = new Set(next.stops.filter((s) => s.stopType === "meal" && parseTimeToMinutes(s.arrivalTime) > MEAL_RULES[s.mealType ?? "lunch"].latestStartMin).map((s) => s.id));
+    const late = new Set(next.stops.filter((s) => s.stopType === "meal" && !s.fixedStartTime && parseTimeToMinutes(s.arrivalTime) > MEAL_RULES[s.mealType ?? "lunch"].latestStartMin).map((s) => s.id));
     const kept = fresh.filter((m) => !late.has(m.id));
     if (kept.length === fresh.length) return { day: next, added: fresh.map((m) => m.mealType!) };
     fresh = kept;
