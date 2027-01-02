@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github-personal/ReTXChintu/trippin/compare/v0.5.0...v0.5.1) (2027-01-02)
+
+
+### Features
+
+* **assistant:** always use the shared AI, and the stronger model inside a trip ([264cdd7](https://github-personal/ReTXChintu/trippin/commit/264cdd77c6101a7451bac1e8fcf22a7b86e05f5b))
+
 # [0.5.0](https://github-personal/ReTXChintu/trippin/compare/v0.4.0...v0.5.0) (2027-01-02)
 
 

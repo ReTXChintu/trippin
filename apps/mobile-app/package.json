@@ -1,6 +1,6 @@
 {
   "name": "itinerary-planner-mobile",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "scripts": {
     "build:apk": "flutter build apk --release && node scripts/copy-apk.js"
