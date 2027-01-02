@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github-personal/ReTXChintu/trippin/compare/v0.5.1...v0.5.2) (2027-01-02)
+
+
+### Features
+
+* Ask Trippin shows the times it will save, adds meals, and warns where no road goes ([6d308e8](https://github-personal/ReTXChintu/trippin/commit/6d308e8ff66cd368ac078b2b6380cadddc3adbf9))
+
 ## [0.5.1](https://github-personal/ReTXChintu/trippin/compare/v0.5.0...v0.5.1) (2027-01-02)
 
 
