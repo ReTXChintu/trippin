@@ -8,6 +8,7 @@ import '../../data/app_state.dart';
 import '../../data/models.dart';
 import '../../data/plan_service.dart';
 import '../../shared/widgets.dart';
+import '../ask/ask_sheet.dart';
 import 'kit/place_kit.dart';
 import 'more_sheet.dart';
 import 'plan/plan_hands.dart';
@@ -29,16 +30,17 @@ enum TripTab {
   final String label;
   final TIconData icon;
 
-  static TripTab of(String? name) => values.where((t) => t.name == name).firstOrNull ?? plan;
+  static TripTab? of(String? name) => values.where((t) => t.name == name).firstOrNull;
 }
 
 /// One trip: its plan, its places, what's booked, who's coming and what to pack.
 class TripScreen extends ConsumerStatefulWidget {
-  const TripScreen({super.key, required this.tripId, this.tab = TripTab.plan, this.day});
+  const TripScreen({super.key, required this.tripId, this.tab, this.day});
   final String tripId;
 
-  /// What to open first (from a link or a notification).
-  final TripTab tab;
+  /// What to open first (from a link or a notification). Without one, a trip with nothing planned
+  /// starts at choosing places, and any other at its plan.
+  final TripTab? tab;
   final int? day;
 
   @override
@@ -46,8 +48,11 @@ class TripScreen extends ConsumerStatefulWidget {
 }
 
 class _TripScreenState extends ConsumerState<TripScreen> {
-  late var _tab = widget.tab;
+  late var _opened = widget.tab;
   late var _day = widget.day;
+
+  /// Where Back ends up before it leaves the trip.
+  var _home = TripTab.plan;
 
   @override
   void initState() {
@@ -60,7 +65,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   void didUpdateWidget(TripScreen old) {
     super.didUpdateWidget(old);
     if (old.tab != widget.tab || old.day != widget.day || old.tripId != widget.tripId) {
-      _tab = widget.tab;
+      _opened = widget.tab;
       _day = widget.day;
     }
   }
@@ -83,8 +88,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
   }
 
+  TripTab get _tab => _opened ?? TripTab.plan;
+
   void _open(TripTab tab, {int? day}) => setState(() {
-        _tab = tab;
+        _opened = tab;
         _day = day;
       });
 
@@ -94,7 +101,12 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   Widget build(BuildContext context) {
     final now = ref.watch(bundleProvider(widget.tripId));
     final trip = now.valueOrNull;
-    final inside = _tab != TripTab.plan || _day != null;
+    if (_opened == null && trip != null) {
+      final edits = trip.roleOf(ref.watch(sessionProvider).user?['id'] as String?) != 'viewer';
+      _opened = trip.days.isEmpty && edits && _day == null ? TripTab.places : TripTab.plan;
+      _home = _opened!;
+    }
+    final inside = _tab != _home || _day != null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle(context.ds),
       // Back goes out the way you came in: the day, then the whole plan, then the trip.
@@ -102,7 +114,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         canPop: !inside && context.canPop(),
         onPopInvokedWithResult: (popped, _) {
           if (popped) return;
-          inside ? _open(TripTab.plan) : _leave();
+          inside ? _open(_home) : _leave();
         },
         child: Scaffold(
           body: SafeArea(
@@ -127,6 +139,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   ])
                 : _page(trip),
           ),
+          // The plan has nothing to type in, and a sheet over the page makes its own room for the keyboard.
+          resizeToAvoidBottomInset: _tab != TripTab.plan && (ModalRoute.of(context)?.isCurrent ?? true),
+          floatingActionButton: trip == null || MediaQuery.viewInsetsOf(context).bottom > 0
+              ? null
+              : AskButton(from: () => AskFrom(this.context, name: 'The trip, ${_tab.label.toLowerCase()}${_day == null ? '' : ', Day $_day'}', tripId: trip.id, tab: _tab.name, day: _tab == TripTab.plan ? _day : null)),
           bottomNavigationBar: trip == null
               ? null
               : BottomBar(
@@ -152,7 +169,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         onBack: _leave,
         actions: [
           if (undo != null && edits && _tab == TripTab.plan) Entrance(child: TIconButton(TIcons.undo, label: 'Undo: $undo', fg: context.ds.link, onTap: busy ? null : PlanHands(context, trip.id).undo)),
-          TIconButton(TIcons.more, label: 'Share and trip options', onTap: () => showMoreSheet(context, tripId: trip.id, canEdit: edits, onSave: _save, onCrew: () => _open(TripTab.crew))),
+          TIconButton(TIcons.more, label: 'Share and trip options', onTap: () => showMoreSheet(context, tripId: trip.id, canEdit: edits, onSave: _save, onCrew: () => _open(TripTab.crew), onAsk: () => showAsk(AskFrom(context, name: 'The trip, ${_tab.label.toLowerCase()}', tripId: trip.id, tab: _tab.name, day: _tab == TripTab.plan ? _day : null)))),
         ],
       ),
       Expanded(
@@ -167,7 +184,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               onSave: _save,
               onRefresh: _refresh,
             ),
-          TripTab.places => PlacesTab(trip: trip, canEdit: edits),
+          TripTab.places => PlacesTab(trip: trip, canEdit: edits, onPlanned: () => _open(TripTab.plan)),
           TripTab.booked => BookedTab(trip: trip, canEdit: edits),
           TripTab.crew => CrewTab(trip: trip, canEdit: edits),
           TripTab.pack => PackTab(trip: trip, canEdit: edits),

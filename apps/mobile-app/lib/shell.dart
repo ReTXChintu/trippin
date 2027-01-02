@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/theme.dart';
 import 'data/alerts.dart';
+import 'features/ask/ask_sheet.dart';
 import 'features/home/home_screen.dart';
 import 'shared/widgets.dart';
 
@@ -31,6 +32,8 @@ class AppShell extends ConsumerWidget {
         },
         child: Scaffold(
           body: shell,
+          resizeToAvoidBottomInset: ModalRoute.of(context)?.isCurrent ?? true,
+          floatingActionButton: MediaQuery.viewInsetsOf(context).bottom > 0 ? null : AskButton(from: () => AskFrom(context, name: const ['All trips', 'Passport, the stamps of places been to', 'Alerts', 'Me, the settings'][branch], closed: branch == 3)),
           bottomNavigationBar: BottomBar(
             index: branch < _newTrip ? branch : branch + 1,
             tabs: [

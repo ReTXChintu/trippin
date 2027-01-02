@@ -8,6 +8,9 @@ import '../../../data/models.dart';
 import '../../../data/plan.dart';
 import '../../../data/plan_service.dart';
 import '../../../shared/widgets.dart';
+import '../../../data/assistant.dart' show AskAbout;
+import '../../ask/ask_sheet.dart';
+import '../drag/place_drag.dart';
 import '../kit/place_kit.dart';
 import '../sheets/add_sheet.dart';
 import '../sheets/change_day_sheet.dart';
@@ -88,7 +91,7 @@ class DayPlanState extends ConsumerState<DayPlan> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
           sliver: SliverToBoxAdapter(
-            child: EmptyState(mark: TIcons.beach, title: 'Nothing planned', text: edits ? 'Keep it free, or add a stop.' : 'A day to do as you like.'),
+            child: EmptyState(mark: TIcons.beach, title: 'Nothing planned', text: edits ? 'Keep it free, add a stop, or hold a place in Places and drop it here.' : 'A day to do as you like.'),
           ),
         ),
       if (review?.arrival case final there?)
@@ -136,7 +139,12 @@ class DayPlanState extends ConsumerState<DayPlan> {
                   mark: StopMark(block: b, color: color),
                   child: ValueListenableBuilder(
                     valueListenable: widget.active,
-                    builder: (context, on, _) => StopCard(
+                    builder: (context, on, _) => PlaceDrag(
+                      trip: trip,
+                      place: trip.places[b.stop.placeId] == null ? HeldPlace(id: b.stop.placeId, name: b.stop.name, legId: day.legId) : HeldPlace.of(trip.places[b.stop.placeId]!, legId: day.legId),
+                      enabled: edits && !busy && !fixed && b.stop.placeId.isNotEmpty && b.stop.editable,
+                      exceptRight: Ds.touch + 8,
+                      child: StopCard(
                       trip: trip,
                       block: b,
                       color: color,
@@ -148,6 +156,7 @@ class DayPlanState extends ConsumerState<DayPlan> {
                           : fixed
                               ? TIconButton(TIcons.lock, label: b.travels ? '${b.stop.title} is booked' : '${b.stop.title} is pinned', fg: context.ds.sub, iconSize: 18, onTap: () => showToast(context, b.travels ? 'Your way to the next city stays put' : '${shortName(b.stop.name)} is pinned. Unpin it to move it'))
                               : _Grip(index: i, name: b.stop.title, enabled: !busy),
+                      ),
                     ),
                   ),
                 ),
@@ -208,7 +217,7 @@ class DayPlanState extends ConsumerState<DayPlan> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           sliver: SliverToBoxAdapter(child: RideRow(ride: home, home: true, sunset: line.sunset, faded: _dragging != null, onTap: widget.onBooked)),
         ),
-      const SliverToBoxAdapter(child: SizedBox(height: 28)),
+      const SliverToBoxAdapter(child: SizedBox(height: 88)),
     ]);
   }
 }
@@ -280,6 +289,7 @@ class _DayHead extends StatelessWidget {
     final review = trip.review.days[day.number];
     final weather = trip.weather[day.date];
     final today = day.date == todayYmd();
+    final ask = TIconButton(TIcons.chat, label: 'Ask about Day ${day.number}', bg: c.soft, fg: c.link, onTap: () => showAsk(AskFrom(context.findAncestorStateOfType<DayPlanState>()?.context ?? context, name: 'The trip, Day ${day.number}', tripId: trip.id, tab: 'plan', day: day.number, about: AskAbout('Day ${day.number}, ${dayWords(day.date)}', day: day.number))));
     final issues = [for (final i in review?.issues ?? const <DayIssue>[]) if (i.stopId == null && i.level != IssueLevel.note) i];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -317,12 +327,15 @@ class _DayHead extends StatelessWidget {
         const SizedBox(height: 10),
         TButton('What’s next', icon: TIcons.nav, wide: true, onTap: () => context.push('/trip/${trip.id}/today')),
       ],
+      if (!canEdit && timeline.blocks.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 8), child: ask)),
       if (canEdit) ...[
         const SizedBox(height: 8),
         Row(children: [
           Expanded(child: TButton.tonal('Add a stop', icon: TIcons.plus, small: true, wide: true, onTap: () => showAddSheet(context, trip: trip, day: day))),
           const SizedBox(width: 8),
           Expanded(child: TButton.tonal('Change this day', icon: TIcons.spark, small: true, wide: true, onTap: () => showChangeDaySheet(context, trip: trip, day: day))),
+          const SizedBox(width: 8),
+          ask,
         ]),
       ],
     ]);

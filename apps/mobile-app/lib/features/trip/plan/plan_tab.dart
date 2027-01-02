@@ -89,7 +89,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
   @override
   Widget build(BuildContext context) {
     final trip = widget.trip;
-    if (trip.days.isEmpty) return NoPlanYet(trip: trip, canEdit: widget.canEdit, onRefresh: widget.onRefresh);
+    if (trip.days.isEmpty) return NoPlanYet(trip: trip, canEdit: widget.canEdit, onRefresh: widget.onRefresh, onPlaces: widget.onPlaces);
     final day = widget.day == null ? null : trip.dayNumber(widget.day!);
     final line = day == null ? null : timelineOf(day, review: trip.review.days[day.number], sunset: trip.weather[day.date]?.sunset, order: _order);
     final busy = ref.watch(planBusyProvider).contains(trip.id);

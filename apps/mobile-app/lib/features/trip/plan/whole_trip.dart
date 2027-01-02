@@ -10,6 +10,7 @@ import '../../../data/plan.dart';
 import '../../../data/plan_service.dart';
 import '../../../shared/widgets.dart';
 import '../kit/place_kit.dart';
+import '../drag/place_drag.dart';
 import '../kit/place_photo.dart';
 import '../sheets/place_sheet.dart';
 import '../sheets/stop_sheet.dart';
@@ -38,23 +39,33 @@ class WholeTrip extends ConsumerWidget {
       if (trip.dayOn(todayYmd()) != null) box(TodayCard(tripId: trip.id)),
       box(_Checks(trip: trip, canEdit: canEdit, onDay: onDay, onBooked: onBooked)),
       box(_Offline(tripId: trip.id, onSave: onSave), top: 0),
-      box(const SectionHeader('Day by day'), top: 20),
+      box(SectionHeader('Day by day', subtitle: canEdit ? 'Hold a photo to move it to another day' : null), top: 20),
       SliverPadding(
         padding: side.copyWith(top: 10),
         sliver: SliverList.separated(
           itemCount: trip.days.length,
           separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (_, i) => Entrance(index: math.min(i, 3), child: DayCard(trip: trip, day: trip.days[i], onTap: () => onDay(trip.days[i].number))),
+          itemBuilder: (_, i) => Entrance(index: math.min(i, 3), child: DayCard(trip: trip, day: trip.days[i], canEdit: canEdit, onTap: () => onDay(trip.days[i].number))),
         ),
       ),
+      if (canEdit && _unfinished(trip))
+        box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TButton('Plan the rest', icon: TIcons.route, kind: TButtonKind.accent, wide: true, onTap: () => PlanHands(context, trip.id).act({'action': 'generate'}, said: 'The other days are planned too')),
+          const SizedBox(height: 6),
+          Text('What you put on a day yourself stays there', textAlign: TextAlign.center, style: context.sub),
+        ])),
       if (ideas.isNotEmpty) ...[
         box(Row(children: [const Expanded(child: SectionHeader('Not in the plan yet')), TLink('All places', onTap: onPlaces)]), top: 18),
         SliverToBoxAdapter(child: _Shelf(trip: trip, ideas: ideas.take(12).toList())),
       ],
-      const SliverToBoxAdapter(child: SizedBox(height: 28)),
+      const SliverToBoxAdapter(child: SizedBox(height: 88)),
     ]);
   }
 }
+
+/// Some days are still empty while picked places wait for one.
+bool _unfinished(TripBundle trip) =>
+    trip.days.where((d) => d.takesStops && d.visits.isEmpty).length >= 2 && trip.picked.values.expand((s) => s).any((id) => !trip.onPlan.containsKey(id));
 
 /// Each city with its nights and bed, and the drive in between.
 class _Cities extends StatelessWidget {
@@ -275,9 +286,12 @@ class _Offline extends ConsumerWidget {
 
 /// A day at a glance: its date as a milestone, what it's about, how full it is, and its photos.
 class DayCard extends StatelessWidget {
-  const DayCard({super.key, required this.trip, required this.day, required this.onTap});
+  const DayCard({super.key, required this.trip, required this.day, required this.onTap, this.canEdit = false});
   final TripBundle trip;
   final Day day;
+
+  /// Its photos can be held and dropped on another day.
+  final bool canEdit;
   final VoidCallback onTap;
 
   @override
@@ -336,9 +350,14 @@ class DayCard extends StatelessWidget {
               for (final (i, (name, stop)) in photos.indexed) ...[
                 if (i > 0) const SizedBox(width: 6),
                 Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(height: 50, child: PlacePhoto(tripId: trip.id, photoName: name, group: lookOfPlace(trip.places[stop.placeId]!).group, iconSize: 18)),
+                  child: PlaceDrag(
+                    trip: trip,
+                    place: HeldPlace.of(trip.places[stop.placeId]!, legId: day.legId),
+                    enabled: canEdit,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(height: 50, child: PlacePhoto(tripId: trip.id, photoName: name, group: lookOfPlace(trip.places[stop.placeId]!).group, iconSize: 18)),
+                    ),
                   ),
                 ),
               ],
@@ -362,7 +381,7 @@ class _Shelf extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
         child: IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final (i, idea) in ideas.indexed) ...[if (i > 0) const SizedBox(width: 10), SizedBox(width: 200, child: _IdeaCard(trip: trip, idea: idea))],
+            for (final (i, idea) in ideas.indexed) ...[if (i > 0) const SizedBox(width: 10), SizedBox(width: 200, child: PlaceDrag(trip: trip, place: HeldPlace(id: idea.placeId, name: idea.name, photoName: trip.places[idea.placeId]?.photoName, group: placeLook(kind: trip.places[idea.placeId]?.kind, category: idea.category, name: idea.name).group), enabled: true, child: _IdeaCard(trip: trip, idea: idea)))],
           ]),
         ),
       );

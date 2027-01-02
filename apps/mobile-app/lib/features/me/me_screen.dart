@@ -50,7 +50,7 @@ class MeScreen extends ConsumerWidget {
       TButton.danger('Sign out', wide: true, onTap: () => _signOut(context, ref)),
     ];
     return ListView.separated(
-      padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 18, 16, 26),
+      padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 18, 16, 88),
       itemCount: sections.length,
       separatorBuilder: (_, _) => const SizedBox(height: 14),
       itemBuilder: (_, i) => Entrance(index: i, child: sections[i]),

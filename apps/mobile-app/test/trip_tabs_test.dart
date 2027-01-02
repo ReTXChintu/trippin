@@ -392,7 +392,7 @@ void main() {
       expect(find.text('Palolem'), findsOneWidget);
       expect(find.text('Colva'), findsOneWidget);
       expect(find.text('Day 2, Sun'), findsOneWidget);
-      expect(find.text('Sun 10:45 am'), findsOneWidget);
+      expect(find.text('Added to Day 2, Sun 24'), findsNWidgets(2));
       expect(find.text('Palace, about ₹300'), findsOneWidget);
       expect(find.text('Hidden gem'), findsOneWidget);
       expect(find.textContaining('have picked. Your turn.'), findsOneWidget);

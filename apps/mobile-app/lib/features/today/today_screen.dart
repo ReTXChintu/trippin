@@ -10,6 +10,7 @@ import '../../data/app_state.dart';
 import '../../data/models.dart';
 import '../../data/plan_service.dart';
 import '../../shared/widgets.dart';
+import '../ask/ask_sheet.dart';
 import '../passport/stamp_mark.dart';
 import '../passport/stamp_moment.dart';
 import '../trip/kit/place_kit.dart';
@@ -117,6 +118,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingOb
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle(context.ds),
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        floatingActionButton: trip == null ? null : AskButton(from: () => AskFrom(this.context, name: 'Today, during the trip', tripId: widget.tripId, tab: 'today', day: day?.number)),
         body: SafeArea(
           bottom: false,
           child: Column(children: [
@@ -253,7 +256,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingOb
     );
     Widget column(List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final (i, w) in children.indexed) Padding(padding: const EdgeInsets.only(bottom: 14), child: Entrance(index: i, child: w))]);
 
-    return ListView(padding: EdgeInsets.only(bottom: 12 + MediaQuery.paddingOf(context).bottom), children: [
+    return ListView(padding: EdgeInsets.only(bottom: 84 + MediaQuery.paddingOf(context).bottom), children: [
       map,
       Transform.translate(
         offset: const Offset(0, -_lap),

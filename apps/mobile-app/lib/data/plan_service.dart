@@ -64,6 +64,18 @@ class PlanService {
         return answer.message;
       });
 
+  /// The trip as the phone has it right now.
+  Future<TripBundle> current(String id) => ref.read(bundleProvider(id).future);
+
+  /// "Do it", "Undo" or "No thanks" on something the assistant offers. Gives the offer back.
+  Future<Json> answerOffer(String id, String messageId, String action) => _change(id, () async {
+        final data = await _api.post('/assistant/offer', body: {'tripId': id, 'messageId': messageId, 'action': action});
+        await _apply(id, data);
+        if (data['trip'] is Map) await _patch(id, (b) => {...b, 'trip': data['trip']});
+        if (action != 'dismiss') _soon(id);
+        return (data['offer'] as Map).cast<String, dynamic>();
+      });
+
   Future<String?> undo(String id) => act(id, {'action': 'undo'});
 
   /// Any other change to the trip (bookings, packing, places, settings…). Endpoints that answer with

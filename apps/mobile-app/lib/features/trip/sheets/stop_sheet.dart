@@ -10,6 +10,8 @@ import '../../../data/models.dart';
 import '../../../data/plan.dart';
 import '../../../data/plan_service.dart';
 import '../../../shared/widgets.dart';
+import '../../../data/assistant.dart' show AskAbout;
+import '../../ask/ask_sheet.dart';
 import '../kit/place_kit.dart';
 import '../plan/plan_hands.dart';
 import '../plan/timeline.dart';
@@ -196,6 +198,8 @@ class _StopSheetState extends ConsumerState<_StopSheet> {
             ]),
           ),
         if (stop.editable) WhyBox(title: 'Why now', intel: stop.intel, place: place, stop: stop),
+        if (stop.editable)
+          AskAboutButton(from: AskFrom(context, name: 'The trip, one stop on Day ${day.number}', tripId: trip.id, tab: 'plan', day: day.number, placeId: stop.placeId.isEmpty ? null : stop.placeId, stopId: stop.id, about: AskAbout(shortName(stop.isMealSlot ? stop.title : stop.name), placeId: stop.placeId.isEmpty ? null : stop.placeId, day: day.number))),
         if (acts.isNotEmpty) _Grid(acts),
         if (stop.point != null)
           Row(children: [

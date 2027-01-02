@@ -49,7 +49,7 @@ class AlertsScreen extends ConsumerWidget {
       edgeOffset: MediaQuery.paddingOf(context).top,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 18, 16, 26),
+        padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 18, 16, 88),
         itemCount: sections.length,
         separatorBuilder: (_, _) => const SizedBox(height: 14),
         itemBuilder: (_, i) => Entrance(index: i, child: sections[i]),

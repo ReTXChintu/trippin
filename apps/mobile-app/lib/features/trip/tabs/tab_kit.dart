@@ -8,6 +8,7 @@ import '../../../core/theme.dart';
 import '../../../data/models.dart';
 import '../../../data/plan.dart' as plan;
 import '../../../shared/widgets.dart';
+import '../../ask/private.dart';
 import '../kit/place_kit.dart';
 
 /// What the trip's tabs share: the page itself, form fields for their sheets, dates, and how a
@@ -27,7 +28,7 @@ class TabScroll extends StatelessWidget {
         key: name == null ? null : PageStorageKey(name!),
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.only(top: top, bottom: 26),
+        padding: EdgeInsets.only(top: top, bottom: 88),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (i, w) in children.indexed) ...[
             if (i > 0) SizedBox(height: gap),
@@ -348,7 +349,7 @@ class FactRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(f.label, style: context.sub.copyWith(fontSize: 11.5)),
-              Text(f.value, style: context.strong.copyWith(fontSize: 13.5)),
+              if (f.label == 'Number') AskPrivate(child: Text(f.value, style: context.strong.copyWith(fontSize: 13.5))) else Text(f.value, style: context.strong.copyWith(fontSize: 13.5)),
             ]),
           ),
         ],

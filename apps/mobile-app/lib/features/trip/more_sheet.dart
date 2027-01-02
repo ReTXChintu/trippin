@@ -13,15 +13,15 @@ import 'plan/timeline.dart';
 import 'tabs/trip_settings_screen.dart';
 
 /// Share it, take it with you, or change it.
-Future<void> showMoreSheet(BuildContext page, {required String tripId, required bool canEdit, required VoidCallback onSave, required VoidCallback onCrew}) =>
-    showTSheet(page, builder: (_) => _MoreSheet(page: page, tripId: tripId, canEdit: canEdit, onSave: onSave, onCrew: onCrew));
+Future<void> showMoreSheet(BuildContext page, {required String tripId, required bool canEdit, required VoidCallback onSave, required VoidCallback onCrew, required VoidCallback onAsk}) =>
+    showTSheet(page, builder: (_) => _MoreSheet(page: page, tripId: tripId, canEdit: canEdit, onSave: onSave, onCrew: onCrew, onAsk: onAsk));
 
 class _MoreSheet extends ConsumerStatefulWidget {
-  const _MoreSheet({required this.page, required this.tripId, required this.canEdit, required this.onSave, required this.onCrew});
+  const _MoreSheet({required this.page, required this.tripId, required this.canEdit, required this.onSave, required this.onCrew, required this.onAsk});
   final BuildContext page;
   final String tripId;
   final bool canEdit;
-  final VoidCallback onSave, onCrew;
+  final VoidCallback onSave, onCrew, onAsk;
 
   @override
   ConsumerState<_MoreSheet> createState() => _MoreSheetState();
@@ -96,6 +96,7 @@ class _MoreSheetState extends ConsumerState<_MoreSheet> {
             }),
           ),
         TRow(icon: TIcons.phone, title: 'Help nearby', subtitle: 'Hospitals, police and emergency numbers', onTap: () => _then(() => page.push('/trip/${trip.id}/safety'))),
+        if (widget.canEdit && trip.days.isNotEmpty) TRow(icon: TIcons.chat, title: 'Ask Trippin to change it', subtitle: '“Make Tuesday lighter”', onTap: () => _then(widget.onAsk)),
         if (widget.canEdit && trip.days.isNotEmpty)
           TRow(
             icon: TIcons.spark,

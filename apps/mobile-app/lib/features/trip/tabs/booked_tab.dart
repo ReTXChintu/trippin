@@ -8,6 +8,7 @@ import '../../../core/theme.dart';
 import '../../../data/models.dart';
 import '../../../data/plan.dart' as plan;
 import '../../../shared/widgets.dart';
+import '../../ask/private.dart';
 import '../kit/place_kit.dart';
 import 'add_booking.dart';
 import 'add_stay.dart';
@@ -313,7 +314,8 @@ class _Copy extends StatelessWidget {
   final String label, value;
 
   @override
-  Widget build(BuildContext context) => TRow(
+  Widget build(BuildContext context) => AskPrivate(
+          child: TRow(
         title: value,
         subtitle: label,
         icon: TIcons.ticket,
@@ -324,7 +326,7 @@ class _Copy extends StatelessWidget {
           await Clipboard.setData(ClipboardData(text: value));
           if (home.mounted) showToast(home, 'Copied $value');
         },
-      );
+      ));
 }
 
 Widget _link(BuildContext context, String url) => TRow(

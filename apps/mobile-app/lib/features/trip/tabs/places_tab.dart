@@ -13,7 +13,9 @@ import '../../../data/plan.dart' show IdeaFit;
 import '../../../data/plan_service.dart';
 import '../../../shared/widgets.dart';
 import '../kit/place_kit.dart';
+import '../drag/place_drag.dart';
 import '../kit/place_photo.dart';
+import '../plan/planning.dart';
 import '../sheets/place_sheet.dart';
 import 'swipe_screen.dart';
 import 'tab_kit.dart';
@@ -21,12 +23,15 @@ import 'trip_ideas.dart';
 
 /// Every place known for the trip, by town: what's on which day, what people want, and more to add.
 class PlacesTab extends ConsumerStatefulWidget {
-  const PlacesTab({super.key, required this.trip, required this.canEdit, this.onOpenDay});
+  const PlacesTab({super.key, required this.trip, required this.canEdit, this.onOpenDay, this.onPlanned});
   final TripBundle trip;
   final bool canEdit;
 
   /// The coloured day button beside a town. Opens the day's page when not given.
   final ValueChanged<Day>? onOpenDay;
+
+  /// The days were just planned from the picked places.
+  final VoidCallback? onPlanned;
 
   @override
   ConsumerState<PlacesTab> createState() => _PlacesTabState();
@@ -38,6 +43,9 @@ typedef _Found = ({String id, String name, String address, LatLng? point, String
 class _PlacesTabState extends ConsumerState<PlacesTab> {
   final _query = TextEditingController();
   PlaceGroup? _group;
+
+  /// Only what is on a day, or only what isn't.
+  bool? _onDay;
   final _open = <String>{};
 
   /// Hearts and additions on their way to the server.
@@ -215,6 +223,7 @@ class _PlacesTabState extends ConsumerState<PlacesTab> {
 
   bool _matches(Place p, PlaceArea a, String q) {
     if (_group != null && lookOfPlace(p).group != _group) return false;
+    if (_onDay != null && trip.onPlan.containsKey(p.id) != _onDay) return false;
     if (q.isEmpty) return true;
     final look = lookOfPlace(p);
     final text = '${p.name} ${p.address ?? ''} ${p.category ?? ''} ${look.label} ${look.group.label} ${a.title}'.toLowerCase();
@@ -239,7 +248,7 @@ class _PlacesTabState extends ConsumerState<PlacesTab> {
     final c = context.ds;
     final me = ref.watch(sessionProvider).user?['id'] as String?;
     final q = _query.text.trim().toLowerCase();
-    final filtering = q.isNotEmpty || _group != null;
+    final filtering = q.isNotEmpty || _group != null || _onDay != null;
     final areas = areasOf(trip);
     final groups = {for (final p in trip.places.values) lookOfPlace(p).group};
     final hasPlan = trip.days.isNotEmpty;
@@ -299,12 +308,17 @@ class _PlacesTabState extends ConsumerState<PlacesTab> {
           ),
         ),
       ),
-      if (groups.length > 1)
+      if (groups.length > 1 || hasPlan)
         SideScroll(children: [
-          TChip('All', selected: _group == null, onTap: () => setState(() => _group = null)),
+          TChip('All', selected: _group == null && _onDay == null, onTap: () => setState(() => _group = _onDay = null)),
+          if (hasPlan) ...[
+            TChip('Not on a day', selected: _onDay == false, onTap: () => setState(() => _onDay = _onDay == false ? null : false)),
+            TChip('On a day', selected: _onDay == true, onTap: () => setState(() => _onDay = _onDay == true ? null : true)),
+          ],
           for (final g in PlaceGroup.values)
             if (groups.contains(g)) TChip(g.label, icon: g.icon, selected: _group == g, onTap: () => setState(() => _group = _group == g ? null : g)),
         ]),
+      if (!filtering && !hasPlan && widget.canEdit && trip.places.isNotEmpty) PlanMyDays(trip: trip, onPlanned: widget.onPlanned),
       if (!filtering && deck.length > 1)
         Entrance(
           child: _SwipeCard(
@@ -319,21 +333,26 @@ class _PlacesTabState extends ConsumerState<PlacesTab> {
         ),
       if (!filtering && idle.isNotEmpty)
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionHeader(hasPlan ? 'Picked, no day yet' : 'Picked for the trip', size: 19, subtitle: hasPlan ? 'They wait here until a day has room' : 'The plan is made from these'),
+          SectionHeader(hasPlan ? 'Picked, no day yet' : 'Picked for the trip', size: 19, subtitle: widget.canEdit ? 'Hold one to drop it on a day' : (hasPlan ? 'They wait here until a day has room' : 'The plan is made from these')),
           const SizedBox(height: 10),
           TCard(
             padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final (i, (p, leg)) in idle.indexed) ...[
                 if (i > 0) const Divider(endIndent: 8),
-                _IdleRow(
+                PlaceDrag(
                   trip: trip,
-                  place: p,
-                  line: fitLine(fits[p.id]) ?? why[p.id] ?? placeLine(trip, p),
-                  busy: _working.contains(p.id),
-                  onTap: () => showPlaceSheet(context, tripId: trip.id, placeId: p.id),
-                  onAdd: widget.canEdit && hasPlan ? () => _add(p, leg) : null,
-                  onDrop: widget.canEdit ? () => _drop(p, leg) : null,
+                  place: HeldPlace.of(p, legId: leg),
+                  enabled: widget.canEdit,
+                  child: _IdleRow(
+                    trip: trip,
+                    place: p,
+                    line: fitLine(fits[p.id]) ?? why[p.id] ?? placeLine(trip, p),
+                    busy: _working.contains(p.id),
+                    onTap: () => showPlaceSheet(context, tripId: trip.id, placeId: p.id),
+                    onAdd: widget.canEdit && hasPlan ? () => _add(p, leg) : null,
+                    onDrop: widget.canEdit ? () => _drop(p, leg) : null,
+                  ),
                 ),
               ],
             ]),
@@ -446,16 +465,21 @@ class _PlacesTabState extends ConsumerState<PlacesTab> {
     final picked = trip.picked[legId]?.contains(p.id) ?? false;
     final wants = _votes(p.id);
     final add = widget.canEdit && on == null && (trip.days.isNotEmpty || !picked) && (legId.isNotEmpty || trip.days.isNotEmpty);
-    return _PlaceCard(
+    return PlaceDrag(
       trip: trip,
-      place: p,
-      votes: wants.length,
-      mine: wants.contains(me),
-      busy: _working.contains(p.id),
-      onTap: () => showPlaceSheet(context, tripId: trip.id, placeId: p.id),
-      onHeart: () => _heart(p),
-      onAdd: add ? () => _add(p, legId) : null,
-      picked: picked,
+      place: HeldPlace.of(p, legId: legId),
+      enabled: widget.canEdit,
+      child: _PlaceCard(
+        trip: trip,
+        place: p,
+        votes: wants.length,
+        mine: wants.contains(me),
+        busy: _working.contains(p.id),
+        onTap: () => showPlaceSheet(context, tripId: trip.id, placeId: p.id),
+        onHeart: () => _heart(p),
+        onAdd: add ? () => _add(p, legId) : null,
+        picked: picked,
+      ),
     );
   }
 }
@@ -549,17 +573,18 @@ class _PlaceCard extends StatelessWidget {
       Positioned(right: 2, top: 0, child: _Heart(name: place.name, votes: votes, mine: mine, onTap: onHeart)),
       if (when != null)
         Positioned(
+          left: 8,
           right: 8,
           top: 0,
           height: high - 8,
           child: IgnorePointer(
             child: ExcludeSemantics(
               child: Align(
-                alignment: Alignment.bottomRight,
+                alignment: Alignment.bottomLeft,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                   decoration: BoxDecoration(color: c.day(on!.day.number), borderRadius: BorderRadius.circular(99)),
-                  child: Text(when, style: TextStyle(fontFamily: Ds.sans, fontSize: 11.5, height: 1.35, fontWeight: FontWeight.w700, color: c.onDay, fontFeatures: Ds.tabular)),
+                  child: Text('Added to ${dayMark(on.day)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: Ds.sans, fontSize: 11.5, height: 1.35, fontWeight: FontWeight.w700, color: c.onDay, fontFeatures: Ds.tabular)),
                 ),
               ),
             ),

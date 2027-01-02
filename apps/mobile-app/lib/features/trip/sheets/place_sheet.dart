@@ -6,6 +6,8 @@ import '../../../data/app_state.dart';
 import '../../../data/models.dart';
 import '../../../data/plan.dart';
 import '../../../shared/widgets.dart';
+import '../../../data/assistant.dart' show AskAbout;
+import '../../ask/ask_sheet.dart';
 import '../kit/place_kit.dart';
 import '../plan/plan_hands.dart';
 import '../plan/timeline.dart';
@@ -91,6 +93,7 @@ class _PlaceSheetState extends ConsumerState<_PlaceSheet> {
             ]),
           ),
         if (place?.point != null) TButton.tonal('Google Maps', icon: TIcons.nav, small: true, wide: true, onTap: () => openDirections(context, place!.point!, label: name)),
+        AskAboutButton(from: AskFrom(context, name: 'The trip, one place', tripId: trip.id, tab: 'places', placeId: widget.placeId, about: AskAbout(shortName(name), placeId: widget.placeId))),
         PlaceTalk(trip: trip, placeId: widget.placeId, name: shortName(name)),
         if (_fit != null) ...[
           SectionHeader('Best day for it', size: 18),
