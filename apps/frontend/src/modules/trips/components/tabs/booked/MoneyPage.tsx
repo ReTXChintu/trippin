@@ -1,5 +1,6 @@
 import { Box, Button, Flex, Grid, Select, Text } from "@chakra-ui/react";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useNarrow } from "@/components/layout/narrow";
 import { Bones, Btn, Card, Chip, Disc, Face, LinkRow, Note, Nothing, Sheet, Sub, Tag, Title } from "@/components/ui/kit";
 import { useSay } from "@/components/ui/say";
 import { getApiErrorMessage } from "@/lib/api";
@@ -18,6 +19,7 @@ import { SPEND_KINDS } from "./kinds";
 
 /** What the trip comes to, what was spent, and who owes whom. */
 export function MoneyPage() {
+  const narrow = useNarrow();
   const { trip, people } = usePlan();
   const me = useAuthStore((s) => s.user?.id ?? "");
   const { data, isLoading, error, refetch, isFetching } = useBudgetQuery(trip.id);
@@ -44,7 +46,7 @@ export function MoneyPage() {
   };
   return (
     <>
-      <Grid gap="16px" templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1.1fr) minmax(0, 1fr)" }} alignItems="start">
+      <Grid gap="16px" templateColumns={narrow ? "minmax(0, 1fr)" : { base: "minmax(0, 1fr)", lg: "minmax(0, 1.1fr) minmax(0, 1fr)" }} alignItems="start">
         <Grid gap="16px">
           <Comes data={data} />
           <FromSpendLog budget={data.budgetAmount} currency={data.currency} />

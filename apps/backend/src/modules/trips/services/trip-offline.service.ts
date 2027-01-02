@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { getOwnerApiKeysForTripDto } from "@/lib/services/trip-api-keys.service";
 import { getRoutesForDays, type DayRoute } from "@/modules/itinerary/services/itinerary-routing.service";
 import { PlacesService } from "@/modules/places/services/places.service";
+import { withPhotos } from "@/modules/places/services/place-photos.service";
 import { GooglePlacesProvider } from "@/modules/places/services/google-places.provider";
 import { getTripWeatherForTrip, type DayWeather } from "@/modules/trips/services/trip-weather.service";
 import { buildReview } from "@/modules/itinerary/services/itinerary-review.service";
@@ -69,10 +70,14 @@ export interface OfflineBundle {
   emergencyNumbers: { label: string; number: string }[];
 }
 
+/** Raised when the bundle itself carries more than it did, so phones fetch their saved trips again.
+ * 2: places saved without a photo have one. */
+const BUNDLE_FORMAT = 2;
+
 /** Changes whenever the trip or its plan changes — the app compares it to know its copy is stale. */
 function bundleVersion(trip: Trip, itinerary: Itinerary | null): string {
   return createHash("sha1")
-    .update(`${trip.id}|${trip.updatedAt}|${itinerary?.updatedAt ?? "none"}`)
+    .update(`${BUNDLE_FORMAT}|${trip.id}|${trip.updatedAt}|${itinerary?.updatedAt ?? "none"}`)
     .digest("hex")
     .slice(0, 16);
 }
@@ -93,7 +98,7 @@ const EMERGENCY_NUMBERS: Record<string, { label: string; number: string }[]> = {
   ],
 };
 
-function emergencyNumbersFor(country: string | undefined) {
+export function emergencyNumbersFor(country: string | undefined) {
   return EMERGENCY_NUMBERS[(country ?? "").trim().toLowerCase()] ?? [{ label: "Emergency", number: "112" }];
 }
 
@@ -211,7 +216,7 @@ function safetyPoints(trip: Trip): { point: { lat: number; lng: number }; near: 
   return out.filter((p, i) => out.findIndex((q) => km(p.point, q.point) < 2) === i).slice(0, 6);
 }
 
-async function tripPeople(trip: Trip): Promise<OfflinePerson[]> {
+export async function tripPeople(trip: Trip): Promise<OfflinePerson[]> {
   const ids = [trip.userId, ...trip.memberIds];
   const users = await User.find({ _id: { $in: ids } }).select({ name: 1, avatar: 1 }).lean();
   const byId = new Map(users.map((u) => [String(u._id), u]));
@@ -242,7 +247,7 @@ export async function getOfflineBundle(userId: string, tripId: string): Promise<
 
   const keys = await getOwnerApiKeysForTripDto(trip);
   const [cached, routes, weather, safety, review, people] = await Promise.all([
-    PlacesService.getCachedPlaces([...placeIds]).catch(() => []),
+    PlacesService.getCachedPlaces([...placeIds]).then((p) => withPhotos(p, keys.googleMaps)).catch(() => []),
     itinerary && keys.googleMaps ? getRoutesForDays(trip, itinerary.days, keys.googleMaps).catch(() => []) : Promise.resolve([]),
     getTripWeatherForTrip(trip).catch(() => []),
     Promise.all(safetyPoints(trip).map((p) => safetyNear(p.point, p.near, keys.googleMaps))).then((r) => r.flat()),

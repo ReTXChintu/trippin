@@ -2,7 +2,7 @@ import type { ItineraryDay } from "./itinerary.types";
 
 /** What the server thinks of a plan: each day's verdict and numbers, and what's worth fixing. It is
  * worked out fresh with every answer. */
-export type DayVerdict = "Easy" | "Comfortable" | "Full" | "Too packed";
+export type DayVerdict = "Easy" | "Comfortable" | "Full" | "Too much" | "Needs a fix";
 
 /** Worst first. */
 export type IssueLevel = "bad" | "warn" | "note";

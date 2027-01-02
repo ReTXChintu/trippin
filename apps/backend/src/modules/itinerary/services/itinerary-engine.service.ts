@@ -229,6 +229,23 @@ function buildDays(
   return { days, dropped };
 }
 
+/** The trip's days with nothing on them yet, only the way from one city to the next: what someone
+ * starts from when they put a place on a day before the days are planned. */
+export function emptyDays(env: EngineEnv): ItineraryDay[] {
+  return buildDays(env, (leg, date, dayNumber, transferStop) => {
+    const day: ItineraryDay = {
+      dayNumber,
+      date,
+      dayType: "sightseeing",
+      legId: leg.id,
+      legName: leg.name || leg.baseCity,
+      transferLabel: transferStop?.placeName,
+      stops: transferStop ? [transferStop] : [],
+    };
+    return { day: retimeDay(day, env).day, dropped: [] };
+  }).days;
+}
+
 /** Rule-based itinerary: share the places out over the days (near things together, nothing on a day
  * it's shut), find each day's best order, time it, and give meals a real place. `preservedByDate`
  * stops (locked, hand added, chosen restaurants) stay on their dates. */

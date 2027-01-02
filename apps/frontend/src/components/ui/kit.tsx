@@ -16,10 +16,11 @@ import {
   Spinner,
   Text,
 } from "@chakra-ui/react";
-import { forwardRef as reactForwardRef, useState, type ReactNode } from "react";
+import { forwardRef as reactForwardRef, useEffect, useRef, useState, type ReactNode } from "react";
 import { TIcon, type IconName } from "./icons";
 import { dayToken } from "./day";
 import type { DayVerdict, FitVerdict } from "@/modules/itinerary/types";
+import { useAsk } from "@/store/askStore";
 import { clock } from "@/utils/words";
 
 /** Below this the page is one column and sheets come up from the bottom. */
@@ -69,7 +70,7 @@ export function Tag({ tone = "plain", icon, children, ...rest }: { tone?: TagTon
   );
 }
 
-const VERDICT_TONE: Record<DayVerdict, TagTone> = { Easy: "good", Comfortable: "good", Full: "warn", "Too packed": "bad" };
+const VERDICT_TONE: Record<DayVerdict, TagTone> = { Easy: "good", Comfortable: "good", Full: "warn", "Too much": "bad", "Needs a fix": "bad" };
 export const VerdictTag = ({ verdict, ...rest }: { verdict: DayVerdict } & FlexProps) => (
   <Tag tone={VERDICT_TONE[verdict] ?? "plain"} {...rest}>
     {verdict}
@@ -442,6 +443,20 @@ export interface SheetProps {
   flush?: boolean;
 }
 
+/** Ask Trippin moves in here while the sheet is open. */
+function AskSlot({ width }: { width: number }) {
+  const setSheet = useAsk((s) => s.setSheet);
+  const slot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = slot.current;
+    if (el) setSheet({ el, width });
+    return () => {
+      if (useAsk.getState().sheet?.el === el) setSheet(null);
+    };
+  }, [setSheet, width]);
+  return <div ref={slot} />;
+}
+
 /** Where everything about one thing is read and changed: a panel at the right, a sheet from the
  * bottom on phones. */
 export function Sheet({ isOpen, onClose, title, sub, label, top, footer, onBack, width = 430, children, flush }: SheetProps) {
@@ -468,6 +483,7 @@ export function Sheet({ isOpen, onClose, title, sub, label, top, footer, onBack,
           [WIDE]: { left: "auto", right: "20px", top: "20px", bottom: "20px", width: `min(${width}px, calc(100vw - 40px))`, maxHeight: "none", borderRadius: "28px", animation: "t-side .32s cubic-bezier(.2,1,.4,1)" },
         }}
       >
+        <AskSlot width={width} />
         {title !== undefined ? (
           <Flex align="flex-start" gap="6px" px="16px" pt="14px" pb="10px" flexShrink={0}>
             {onBack && <IconBtn icon="back" label="Back" onClick={onBack} ml="-8px" mt="-4px" />}

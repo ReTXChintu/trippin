@@ -11,6 +11,7 @@ import {
   addCustomStop,
   buildDaysFromPlaceAssignment,
   collectPreservedStops,
+  emptyDays,
   fillTripMeals,
   fillUnscheduledPlaces,
   forceInsertPlaceIntoDay,
@@ -27,6 +28,7 @@ import {
 } from "@/modules/itinerary/services/itinerary-engine.service";
 import { fillMeals } from "@/modules/itinerary/planner/meals";
 import { changeDay } from "@/modules/itinerary/planner/change-day";
+import { placeOnDay } from "@/modules/itinerary/planner/place-on-day";
 import { runLate } from "@/modules/itinerary/planner/late";
 import {
   buildEnv,
@@ -676,28 +678,79 @@ export async function movePlaceFromOptional(
   const loaded = await loadTripAndItinerary(userId, tripId);
   if ("error" in loaded) return { success: false, error: loaded.error };
   const { trip, itinerary: existing } = loaded;
-  if (!existing) return { success: false, error: "Itinerary not found" };
+
+  const env = await buildEnv(trip, [...placeIdsInDays(existing?.days ?? []), placeId]);
+  // Before the days are planned, they start out empty.
+  const plan = existing?.days.length ? existing : blankItinerary(trip, env);
 
   // Anything the traveller picked or was shown for this trip can go on a day.
-  if (!isKnownPlace(trip, existing, placeId)) {
+  const wasOn = plan.days.find((d) => d.stops.some((s) => s.placeId === placeId));
+  if (!wasOn && !isKnownPlace(trip, plan, placeId)) {
     return { success: false, error: "Add this place to your trip first." };
   }
-  const scheduledOn = existing.days.find((d) => d.stops.some((s) => s.placeId === placeId));
-  if (scheduledOn) return { success: false, error: `Already on ${dayLabel(scheduledOn)} — drag that stop instead.` };
-
-  const day = existing.days.find((d) => d.dayNumber === toDayNumber);
+  const day = plan.days.find((d) => d.dayNumber === toDayNumber);
   if (!day) return { success: false, error: "Day not found" };
   if (!isSchedulable(day)) return { success: false, error: "That's a travel day — pick another day" };
 
-  const env = await buildEnv(trip, [...placeIdsInDays([day]), placeId]);
   const place = env.placesById.get(placeId);
-  if (!place) return { success: false, error: "Place not found — try discovering places again." };
+  if (!place?.googlePlaceId) return { success: false, error: "Place not found — try discovering places again." };
 
-  const nextDay = forceInsertPlaceIntoDay(day, place, env, { userAdded: true, index: targetIndex });
-  const itinerary = await applyDayEdit(trip, existing, [nextDay], `Add ${place.name} to ${dayLabel(day)}`, {
-    optionalPlaces: existing.optionalPlaces.filter((p) => p.placeId !== placeId),
+  const put = placeOnDay(plan.days, place, toDayNumber, env, targetIndex);
+  if (!put) return { success: true, data: { itinerary: plan }, message: `${place.name} is already on ${dayLabel(day)}.` };
+  const label = put.from ? `Move ${place.name} to ${dayLabel(day)}` : `Add ${place.name} to ${dayLabel(day)}`;
+  const itinerary = await applyDayEdit(trip, plan, put.changed, label, {
+    optionalPlaces: plan.optionalPlaces.filter((p) => p.placeId !== placeId),
   });
-  return { success: true, data: { itinerary }, message: "Place added to your itinerary." };
+  await pickForDay(trip, userId, placeId, day);
+  return { success: true, data: { itinerary }, message: put.from ? "Place moved." : "Place added to your itinerary." };
+}
+
+/** The trip, its plan (empty days before it's planned) and everything needed to try changes on it. */
+export async function openPlan(userId: string, tripId: string, placeIds: string[] = []): Promise<{ trip: Trip; plan: Itinerary; env: ScheduleEnv } | null> {
+  const loaded = await loadTripAndItinerary(userId, tripId);
+  if ("error" in loaded) return null;
+  const { trip, itinerary } = loaded;
+  const env = await buildEnv(trip, [...placeIdsInDays(itinerary?.days ?? []), ...placeIds]);
+  return { trip, plan: itinerary?.days.length ? itinerary : blankItinerary(trip, env), env };
+}
+
+/** Saves days that were already worked out as one change: one line in the history, one undo. */
+export async function saveChangedDays(
+  userId: string,
+  { trip, plan }: { trip: Trip; plan: Itinerary },
+  change: { days: ItineraryDay[]; optionalPlaces: OptionalItineraryPlace[]; put: { placeId: string; dayNumber: number }[] },
+  label: string,
+): Promise<Itinerary> {
+  const itinerary = await applyDayEdit(trip, plan, change.days, label, { optionalPlaces: change.optionalPlaces });
+  for (const { placeId, dayNumber } of change.put) {
+    const day = itinerary.days.find((d) => d.dayNumber === dayNumber);
+    // Read again each time: picking one place must not lose the one before.
+    const now = await TripRepository.findByIdForUser(trip.id, userId);
+    if (day && now) await pickForDay(now, userId, placeId, day);
+  }
+  return itinerary;
+}
+
+const blankItinerary = (trip: Trip, env: EngineEnv): Itinerary => ({
+  id: "",
+  tripId: trip.id,
+  userId: trip.userId,
+  days: emptyDays(env),
+  optionalPlaces: [],
+  aiCandidates: [],
+  generatedAt: "",
+  updatedAt: "",
+  historyCount: 0,
+});
+
+/** Putting a place on a day is picking it too, so planning again knows about it. */
+async function pickForDay(trip: Trip, userId: string, placeId: string, day: ItineraryDay): Promise<void> {
+  if (getAggregatedSelectedPlaceIds(trip).includes(placeId)) return;
+  const knows = (l: TripLeg) => [l.discoveryPoolIds, l.marketPoolIds, l.foodPoolIds].some((ids) => ids.includes(placeId));
+  const leg = trip.legs.find((l) => l.id === day.legId && knows(l)) ?? trip.legs.find(knows) ?? trip.legs.find((l) => l.id === day.legId);
+  if (!leg) return;
+  const legs = trip.legs.map((l) => (l.id === leg.id ? { ...l, selectedPlaceIds: [...l.selectedPlaceIds, placeId] } : l));
+  await TripRepository.update(trip.id, userId, { legs });
 }
 
 function isKnownPlace(trip: Trip, itinerary: Itinerary, placeId: string): boolean {

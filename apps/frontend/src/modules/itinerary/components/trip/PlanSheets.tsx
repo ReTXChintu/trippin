@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { AddSheet } from "./sheets/AddSheet";
-import { AskSheet } from "./sheets/AskSheet";
 import { ChangeDaySheet } from "./sheets/ChangeDaySheet";
 import { MoreSheet } from "./sheets/MoreSheet";
 import { MoveSheet } from "./sheets/MoveSheet";
@@ -40,8 +39,6 @@ export function PlanSheets() {
       return <ChangeDaySheet day={sheet.day} />;
     case "more":
       return <MoreSheet />;
-    case "ask":
-      return <AskSheet />;
     case "summary":
       return <SummarySheet />;
     case "settings":

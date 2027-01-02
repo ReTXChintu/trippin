@@ -40,6 +40,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
   const say = useSay();
   return (
     <LinkRow
+      data-private
       icon="ticket"
       title={value}
       sub={`${label}. Press to copy`}

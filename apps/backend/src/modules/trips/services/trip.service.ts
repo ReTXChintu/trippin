@@ -19,6 +19,7 @@ import { locateDayTrips, normalizeDayTrips } from "@/modules/trips/utils/day-tri
 import type { TripLeg } from "@/modules/trips/types/trip-leg.types";
 import { defaultCurrencyFor } from "@/utils/currency";
 import { deleteExpensesForTrip } from "@/modules/trips/services/trip-budget.service";
+import { deleteAssistantChats } from "@/modules/assistant/assistant.service";
 import { deleteCollabDataForTrip } from "@/modules/trips/services/trip-collab.service";
 import { emitTripEventFor, suiteFieldsChanged } from "@/modules/suite/services/suite-events.service";
 import { applyLinkToggles, parseLinkToggles } from "@/modules/suite/services/suite-links.service";
@@ -145,6 +146,7 @@ export async function deleteTrip(tripId: string, userId: string): Promise<Action
   await ItineraryRepository.deleteByTripId(tripId);
   await deleteExpensesForTrip(tripId);
   await deleteCollabDataForTrip(tripId);
+  await deleteAssistantChats(tripId);
   // The SpendLog trip / InFrame event stay — they hold real money and photos. Just stop syncing.
   await emitTripEventFor(trip, "trip.unlinked");
 

@@ -1,0 +1,225 @@
+// Ask Trippin through the real service and a real (throwaway) database. The pass-port panel's AI is
+// played by a small server that answers what the test tells it to.
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import mongoose from "mongoose";
+import { saveGoa } from "@/test/goa";
+
+type Call = { name: string; arguments: Record<string, unknown> };
+type Body = { messages: { role: string; content: string }[]; tools: { name: string }[]; own?: unknown };
+type Turn = Call[] | string | ((body: Body) => Call[] | string) | { status: number; code: string };
+
+let mongo: MongoMemoryServer;
+let panel: http.Server;
+let turns: Turn[] = [];
+let heard: { body: Body; user?: string }[] = [];
+let assistant: typeof import("./assistant.service");
+let plan: typeof import("@/modules/itinerary/services/itinerary.service");
+const me = new mongoose.Types.ObjectId().toString();
+const guest = new mongoose.Types.ObjectId().toString();
+let tripId = "";
+
+const say = (text: string, more: Record<string, unknown> = {}): Call[] => [{ name: "reply", arguments: { text, ...more } }];
+
+before(async () => {
+  mongo = await MongoMemoryServer.create();
+  process.env.MONGODB_URI = mongo.getUri("assistant");
+  panel = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const body = JSON.parse(raw) as Body;
+      heard.push({ body, user: req.headers["x-connect-user"] as string });
+      let turn = turns.shift() ?? "…";
+      if (typeof turn === "function") turn = turn(body);
+      res.setHeader("content-type", "application/json");
+      if (!Array.isArray(turn) && typeof turn === "object") return res.writeHead(turn.status).end(JSON.stringify({ error: "no", code: turn.code }));
+      const calls = typeof turn === "string" ? [] : turn;
+      res.end(JSON.stringify({ text: typeof turn === "string" ? turn : "", toolCalls: calls.map((c, i) => ({ id: `c${heard.length}${i}`, ...c })), finish: calls.length ? "tools" : "stop", provider: "x", model: "y", usage: { input: 1, output: 1 } }));
+    });
+  });
+  await new Promise<void>((r) => panel.listen(0, "127.0.0.1", r));
+  process.env.CONNECT_URL = `http://127.0.0.1:${(panel.address() as AddressInfo).port}`;
+  process.env.CONNECT_TOKEN = "test";
+  assistant = await import("./assistant.service");
+  plan = await import("@/modules/itinerary/services/itinerary.service");
+  tripId = await saveGoa(me, {
+    memberIds: [guest],
+    viewerIds: [guest],
+    bookings: [{ id: "b1", type: "flight", title: "Flight to Goa", startDate: "2027-01-23", startTime: "06:00", endTime: "08:00", confirmationNumber: "SECRET9" }],
+  });
+  const made = await plan.generateItinerary(me, { tripId });
+  assert.ok(made.success);
+});
+
+after(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+  panel.closeAllConnections();
+  panel.close();
+});
+
+beforeEach(() => {
+  turns = [];
+  heard = [];
+});
+
+const ask = async (text: string, more: Record<string, unknown> = {}, who = me) => {
+  const r = await assistant.ask(who, { tripId, text, ...more });
+  assert.ok(r.success, r.success ? "" : r.error);
+  return r.data.messages[1];
+};
+const days = async () => {
+  const r = await plan.getItineraryForTrip(me, tripId);
+  assert.ok(r.success);
+  return r.data!.itinerary!.days;
+};
+const dayWith = async (placeId: string) => (await days()).filter((d) => d.stops.some((s) => s.placeId === placeId)).map((d) => d.dayNumber);
+const system = (i = 0) => heard[i].body.messages[0].content;
+const lastTold = (i: number) => heard[i].body.messages.at(-1)!.content;
+/** The short name the model was given for a place. */
+const refOf = (text: string, name: string) => new RegExp(`(p\\d+) ${name}|${name}[^\\n]*?\\[(p\\d+)\\]`).exec(text)!.slice(1).find(Boolean)!;
+
+describe("Ask Trippin", () => {
+  it("knows the saved plan and the screen, but no booking numbers", async () => {
+    turns = [say("Day 1 looks good.")];
+    const m = await ask("How does day 1 look?", { screen: { page: "Trip, my days", day: 1, typed: [{ label: "Notes", value: "no stairs please" }], text: "Your six days" } });
+    assert.equal(m.text, "Day 1 looks good.");
+    assert.match(system(), /Day 1, Sat 23 Jan/);
+    assert.match(system(), /d1s1 /);
+    assert.match(system(), /Flight to Goa/);
+    assert.ok(!system().includes("SECRET9"));
+    assert.match(lastTold(0), /Day 1 is open/);
+    assert.match(lastTold(0), /Notes: no stairs please/);
+    assert.match(lastTold(0), /How does day 1 look\?$/);
+    assert.equal(heard[0].user, me);
+  });
+
+  it("compares places with the planner's own numbers, and shows only real ones", async () => {
+    turns = [
+      [{ name: "list_places", arguments: { name: "Agonda" } }],
+      (b) => [{ name: "place_details", arguments: { places: [refOf(b.messages.at(-1)!.content, "Agonda Beach")] } }],
+      (b) => say("Take **Agonda** (p1).", { places: [refOf(b.messages.at(-1)!.content, "Agonda Beach"), "p999"], next: ["Which day is best?"] }),
+    ];
+    const m = await ask("Agonda or Palolem?");
+    assert.match(lastTold(2), /On each day: .*Day \d (fits|tight|doesn't fit)/);
+    assert.equal(m.text, "Take **Agonda**.");
+    assert.deepEqual(m.placeIds, ["agonda"]);
+    assert.deepEqual(m.next, ["Which day is best?"]);
+  });
+
+  it("offers a change, saves nothing until Do it, and undoes it", async () => {
+    turns = [
+      [{ name: "list_places", arguments: { name: "Agonda" } }],
+      (b) => [{ name: "suggest_changes", arguments: { title: "Add Agonda", changes: [{ do: "put", place: refOf(b.messages.at(-1)!.content, "Agonda Beach"), day: 2 }] } }],
+      say("Day 2 has room for it."),
+    ];
+    const m = await ask("Put Agonda on a day");
+    assert.deepEqual(m.offer?.lines, ["Add Agonda Beach to Day 2, Sun 24"]);
+    assert.equal(m.offer?.effects[0].dayNumber, 2);
+    assert.ok(!("changes" in m.offer!), "ids stay on the server");
+    assert.match(lastTold(2), /Day 2, Sun 24 Jan: was .*Becomes /);
+    assert.deepEqual(await dayWith("agonda"), []);
+
+    const both = await Promise.all([assistant.answerOffer(me, { tripId, messageId: m.id, action: "do" }), assistant.answerOffer(me, { tripId, messageId: m.id, action: "do" })]);
+    assert.deepEqual(both.map((r) => r.success).sort(), [false, true], "a double press does it once");
+    assert.deepEqual(await dayWith("agonda"), [2]);
+
+    const undone = await assistant.answerOffer(me, { tripId, messageId: m.id, action: "undo" });
+    assert.ok(undone.success, undone.success ? "" : undone.error);
+    assert.deepEqual(await dayWith("agonda"), []);
+    const chat = await assistant.getChat(me, tripId);
+    assert.ok(chat.success && chat.data.messages.find((x) => x.id === m.id)?.offer?.state === "open");
+  });
+
+  it("several changes are one undo", async () => {
+    const [d1, d2] = await days();
+    const before = JSON.stringify((await days()).map((d) => d.stops.map((s) => s.id)));
+    const sights = d1.stops.map((s, i) => ({ s, i })).filter(({ s }) => s.stopType !== "meal" && s.stopType !== "transfer" && s.stopType !== "return");
+    turns = [[{ name: "suggest_changes", arguments: { title: "Lighter Saturday", changes: [{ do: "put", stop: `d1s${sights[0].i + 1}`, day: d2.dayNumber }, { do: "add", day: 1, name: "A nap", minutes: 45 }, { do: "start", day: 1, time: "10:00" }] } }], say("Like this.")];
+    const m = await ask("Make day 1 lighter");
+    assert.equal(m.offer?.lines.length, 3);
+    const r = await assistant.answerOffer(me, { tripId, messageId: m.id, action: "do" });
+    assert.ok(r.success, r.success ? "" : r.error);
+    assert.deepEqual(await dayWith(sights[0].s.placeId), [2]);
+    assert.ok((await days())[0].stops.some((s) => s.placeName === "A nap"));
+    assert.ok((await assistant.answerOffer(me, { tripId, messageId: m.id, action: "undo" })).success);
+    assert.equal(JSON.stringify((await days()).map((d) => d.stops.map((s) => s.id))), before);
+  });
+
+  it("doesn't do an offer the plan has moved past", async () => {
+    turns = [[{ name: "list_places", arguments: { name: "Agonda" } }], (b) => [{ name: "suggest_changes", arguments: { title: "Add Agonda", changes: [{ do: "put", place: refOf(b.messages.at(-1)!.content, "Agonda Beach"), day: 2 }] } }], say("Here.")];
+    const m = await ask("Put Agonda somewhere");
+    await plan.movePlaceFromOptional(me, { tripId, placeId: "agonda", toDayNumber: 1 });
+    const r = await assistant.answerOffer(me, { tripId, messageId: m.id, action: "do" });
+    assert.ok(!r.success && /has changed since/.test(r.error));
+    assert.deepEqual(await dayWith("agonda"), [1]);
+    await plan.undoItineraryChange(me, { tripId });
+  });
+
+  it("is told when it names something that isn't there", async () => {
+    turns = [[{ name: "suggest_changes", arguments: { title: "x", changes: [{ do: "put", place: "p998", day: 2 }] } }], [{ name: "suggest_changes", arguments: { title: "x", changes: [{ do: "remove", stop: "d1s99" }] } }], say("I can't find that.")];
+    const m = await ask("Add the moon");
+    assert.match(lastTold(1), /p998 is not a known place/);
+    assert.match(lastTold(2), /d1s99 is not a stop/);
+    assert.equal(m.offer, undefined);
+  });
+
+  it("offers packing, and takes it out again", async () => {
+    turns = [[{ name: "suggest_packing", arguments: { title: "For the beach", items: [{ text: "Snorkel mask" }, { text: "Dry bag", kind: "nonsense" }] } }], say("Two things.")];
+    const m = await ask("What should I pack?");
+    const done = await assistant.answerOffer(me, { tripId, messageId: m.id, action: "do" });
+    assert.ok(done.success && ["Snorkel mask", "Dry bag"].every((x) => done.data.trip!.checklist.some((i) => i.text === x)));
+    const undone = await assistant.answerOffer(me, { tripId, messageId: m.id, action: "undo" });
+    assert.ok(undone.success && !undone.data.trip!.checklist.some((i) => i.text === "Snorkel mask"));
+  });
+
+  it("people who only look can ask, and nothing more", async () => {
+    turns = [[{ name: "suggest_changes", arguments: { title: "x", changes: [{ do: "start", day: 1, time: "10:00" }] } }], say("Ask the owner.")];
+    const m = await ask("Start later", {}, guest);
+    assert.ok(!heard[0].body.tools.some((t) => t.name.startsWith("suggest") || t.name === "find_places"));
+    assert.equal(m.offer, undefined);
+    const mine = await assistant.getChat(guest, tripId);
+    assert.ok(mine.success && mine.data.messages.length === 2, "everyone has their own chat");
+    const other = await assistant.getChat(new mongoose.Types.ObjectId().toString(), tripId);
+    assert.ok(!other.success);
+  });
+
+  it("works outside a trip", async () => {
+    turns = [[{ name: "read_trip", arguments: { trip: "t1" } }], say("Goa is next.")];
+    const r = await assistant.ask(me, { text: "Which trip is next?" });
+    assert.ok(r.success && r.data.messages[1].text === "Goa is next.");
+    assert.match(lastTold(1), /Day 1, Sat 23 Jan/);
+  });
+
+  it("always answers in the end, and says plainly when it can't", async () => {
+    turns = [...Array.from({ length: 6 }, (): Turn => [{ name: "look_up", arguments: { about: ["bag"] } }]), (b) => say(b.tools.map((t) => t.name).join())];
+    assert.equal((await ask("Loop")).text, "reply");
+
+    for (const [code, status, words] of [["no_provider", 503, /isn't switched on/], ["user_limit", 429, /questions for today/], ["bad_request", 400, /couldn't answer/]] as const) {
+      turns = [{ status, code }];
+      const r = await assistant.ask(me, { tripId, text: "Hi" });
+      assert.ok(!r.success && words.test(r.error), code);
+    }
+  });
+
+  it("has a daily limit that failures don't use up", async () => {
+    const { AssistantUse } = await import("@/models/AssistantChat");
+    const use = { userId: guest, day: new Date().toISOString().slice(0, 10) };
+    await AssistantUse.updateOne(use, { asked: assistant.ASKS_PER_DAY - 1 });
+    turns = [{ status: 400, code: "bad_request" }, say("Last one.")];
+    assert.ok(!(await assistant.ask(guest, { tripId, text: "a" })).success);
+    assert.ok((await assistant.ask(guest, { tripId, text: "b" })).success);
+    const over = await assistant.ask(guest, { tripId, text: "c" });
+    assert.ok(!over.success && over.status === 429);
+  });
+
+  it("forgets when asked to", async () => {
+    await assistant.clearChat(me, tripId);
+    const chat = await assistant.getChat(me, tripId);
+    assert.ok(chat.success && chat.data.messages.length === 0);
+  });
+});

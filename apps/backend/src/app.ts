@@ -10,6 +10,7 @@ import placesRoutes from "@/modules/places/routes/places.routes";
 import shareRoutes from "@/modules/share/routes/share.routes";
 import dashboardRoutes from "@/modules/dashboard/routes/dashboard.routes";
 import invitesRoutes from "@/modules/trips/routes/invites.routes";
+import assistantRoutes from "@/modules/assistant/assistant.routes";
 import { requestLog } from "@/middleware/request-log.middleware";
 
 /** The API, without listening — index.ts serves it, the tests mount it on a random port. */
@@ -42,6 +43,7 @@ export function createApp() {
   app.use("/api/v1/share", shareRoutes);
   app.use("/api/v1/dashboard", dashboardRoutes);
   app.use("/api/v1/invites", invitesRoutes);
+  app.use("/api/v1/assistant", assistantRoutes);
 
   return app;
 }

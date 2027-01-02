@@ -6,6 +6,7 @@ import { useSay } from "@/components/ui/say";
 import { useItineraryExport } from "@/modules/itinerary/components/useItineraryExport";
 import { isMeal, isMealSlot, mealLabel, stopTitle } from "@/modules/itinerary/utils/timeline";
 import { publicLink, useTripActions } from "@/modules/trips/hooks/useTripActions";
+import { useAsk } from "@/store/askStore";
 import { clockOf, longDay, shortName, spanWords } from "@/utils/words";
 import { usePlan, type Plan } from "../usePlan";
 
@@ -44,6 +45,7 @@ export function MoreSheet() {
   const close = () => openSheet(null);
   const planned = days.length > 0;
 
+  const showAsk = useAsk((s) => s.show);
   /** The sheet goes away first: what happened is said at the foot of the page. */
   const then = (next: () => void) => () => {
     close();
@@ -92,7 +94,7 @@ export function MoreSheet() {
 
         {planned && (
           <Group title="The plan">
-            {canEdit && <LinkRow icon="spark" title="Change it in your own words" sub="“Make Tuesday lighter”" onClick={() => openSheet({ t: "ask" })} />}
+            {canEdit && <LinkRow icon="spark" title="Ask Trippin to change it" sub="“Make Tuesday lighter”" onClick={then(() => showAsk(null))} />}
             {canEdit && <LinkRow icon="route" title="Less driving, every day" sub="Puts each day’s stops in the shortest order" onClick={then(() => void act({ action: "optimizeDay" }))} />}
             {canEdit && <LinkRow icon="undo" title="Plan the whole trip again" sub="Keeps what you pinned. You can undo it" onClick={then(() => void act({ action: "generate" }, { said: "Here’s a fresh plan" }))} />}
             {canEdit &&

@@ -16,8 +16,8 @@ interface Held {
 }
 
 /** An idea as a stop, so it can be drawn on a day before it's there. */
-function asStop(idea: IdeaFit): ItineraryStop {
-  const at = minutesOf(idea.fits[0]?.arrivalTime) ?? 600;
+export function asStop(idea: Pick<IdeaFit, "placeId" | "name" | "minutes" | "coordinates" | "category"> & { fits?: IdeaFit["fits"] }): ItineraryStop {
+  const at = minutesOf(idea.fits?.[0]?.arrivalTime) ?? 600;
   return {
     id: idea.placeId,
     placeId: idea.placeId,
@@ -33,7 +33,7 @@ function asStop(idea: IdeaFit): ItineraryStop {
 }
 
 /** The stops in order with one put before the nth that isn't travel. Travel that opens the day stays first. */
-function withStopAt(rest: ItineraryStop[], id: string, index: number): string[] {
+export function withStopAt(rest: ItineraryStop[], id: string, index: number): string[] {
   let at = 0;
   let left = index;
   while (at < rest.length && !isReturn(rest[at]) && (isTransfer(rest[at]) || left > 0)) {

@@ -116,6 +116,11 @@ export function PlanProvider({
       try {
         const answer = await during(edit.mutateAsync(body));
         const unknown = answer.itinerary?.days.some((d) => d.stops.some((s) => s.placeId && !places.has(s.placeId)));
+        // Putting a place on a day picks it too: the lists of picks have to hear about it.
+        if (body.action === "movePlaceToDay" && !trip.legs.some((l) => l.selectedPlaceIds.includes(String(body.placeId)))) {
+          void queryClient.invalidateQueries({ queryKey: ["trips", trip.id] });
+          void queryClient.invalidateQueries({ queryKey: ["trip-places", trip.id] });
+        }
         if (unknown || fromScratch) void queryClient.invalidateQueries({ queryKey: ["trip-bundle", trip.id] });
         if (!quiet) say(tell?.(answer) ?? said ?? answer.message ?? "Done", { undo: answer.itinerary?.undoLabel ? () => void undo() : undefined });
         return true;
@@ -126,7 +131,7 @@ export function PlanProvider({
         if (fromScratch) setPlanning(false);
       }
     },
-    [during, edit, places, queryClient, say, trip.id, undo],
+    [during, edit, places, queryClient, say, trip.id, trip.legs, undo],
   );
 
   const plan: Plan = {

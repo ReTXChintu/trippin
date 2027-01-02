@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Bones, Btn, Note, Nothing } from "@/components/ui/kit";
 import { getApiErrorMessage } from "@/lib/api";
 import { useItineraryQuery } from "@/modules/itinerary/hooks/useItinerary";
+import { isEditable, isMeal } from "@/modules/itinerary/utils/timeline";
 import { buildTripDayPlans } from "@/modules/trips/utils/trip-leg.utils";
 import { DayTabs } from "./DayTabs";
 import { DayView } from "./DayView";
@@ -16,7 +17,7 @@ export function PlanTab({ dayNumber }: { dayNumber: number | null }) {
   const { trip, days, planning } = usePlan();
   const { isLoading, error, refetch } = useItineraryQuery(trip.id);
   const day = days.find((d) => d.dayNumber === dayNumber) ?? null;
-  const planned = days.some((d) => d.stops.some((s) => s.stopType !== "meal"));
+  const planned = days.some((d) => d.stops.some((s) => isEditable(s) && !isMeal(s)));
 
   // A new day starts at its top.
   useEffect(() => {
@@ -52,11 +53,11 @@ export function PlanTab({ dayNumber }: { dayNumber: number | null }) {
 }
 
 /** Things about the trip that change how to read the plan. */
-function Notices() {
+export function Notices() {
   const { trip, days, canEdit, isOwner, hasMapsKey, hasAiKey, act, busy, goTo } = usePlan();
   const stale = useMemo(() => {
     const now = buildTripDayPlans(trip).map((p) => p.date).join();
-    return now !== "" && now !== days.map((d) => d.date).join();
+    return days.length > 0 && now !== "" && now !== days.map((d) => d.date).join();
   }, [trip, days]);
   const key = `trippin.keysNote.${trip.id}`;
   const [seen, setSeen] = useState(() => {

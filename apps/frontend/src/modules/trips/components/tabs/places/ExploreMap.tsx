@@ -16,6 +16,13 @@ import { placeLine, whenWords } from "@/modules/trips/utils/trip-places";
 import { haversineKm } from "@/utils/geo";
 import { shortName } from "@/utils/words";
 
+/** The middle of the map, and how far it reaches. */
+export interface Seen {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+}
+
 const KINDS: { value: AreaSearchCategory; label: string }[] = [
   { value: "sights", label: "Sights" },
   { value: "nature", label: "Nature" },
@@ -38,30 +45,14 @@ function dot(html: string, size: number, style: string): L.DivIcon {
  * "Look around here" asks for more places in the part of the map you see. */
 export function ExploreMap({ places, picked, onAdd, busy }: { places: KnownPlace[]; picked: Set<string>; onAdd?: (p: KnownPlace) => void; busy: string | null }) {
   const { trip, legs, onPlan, canEdit, openPlace, photo } = usePlan();
-  const say = useSay();
   const [open, setOpen] = useState<string | null>(null);
-  const [seen, setSeen] = useState<{ lat: number; lng: number; radiusMeters: number } | null>(null);
-  const [kind, setKind] = useState<AreaSearchCategory>("sights");
-  const search = useSearchArea(trip.id);
+  const [seen, setSeen] = useState<Seen | null>(null);
   const shown = useMemo(() => places.filter((p) => p.coordinates && p.googlePlaceId), [places]);
   const beds = legs.flatMap((l) => l.stays ?? []).filter((s) => s.coordinates);
   const card = shown.find((p) => p.googlePlaceId === open);
   const cardAt = card && onPlan.get(card.googlePlaceId!);
   // Far-off strays would zoom the whole map out.
   const near = shown.filter((p) => !beds.length || beds.some((b) => haversineKm(b.coordinates!, p.coordinates!) < 90));
-
-  const look = () => {
-    if (!seen) return;
-    const leg = nearestLeg(legs, seen);
-    if (!leg) return;
-    search.mutate(
-      { legId: leg.id, category: kind, ...seen },
-      {
-        onSuccess: (r) => say(r.added ? `${r.added} new ${r.added === 1 ? "place" : "places"} on the map` : "Nothing new around here"),
-        onError: (e) => say(getApiErrorMessage(e), { tone: "bad" }),
-      },
-    );
-  };
 
   return (
     <Box position="relative" h="full" minH="inherit" borderRadius="26px" overflow="hidden" bg="map.water">
@@ -91,18 +82,7 @@ export function ExploreMap({ places, picked, onAdd, busy }: { places: KnownPlace
       </BaseMap>
       {canEdit && (
         <Flex position="absolute" top="12px" left="12px" right="66px" justify="center" pointerEvents="none">
-          <Flex bg="sf" borderRadius="full" boxShadow="ds1" align="center" pl="4px" pointerEvents="auto" maxW="100%">
-            <Btn size="sm" variant="ghost" icon="search" h="40px" borderRadius="full" isDisabled={!seen} isLoading={search.isPending} onClick={look}>
-              Look around here
-            </Btn>
-            <Select aria-label="What to look for" value={kind} onChange={(e) => setKind(e.target.value as AreaSearchCategory)} variant="unstyled" h="40px" w="104px" fontSize="13.5px" fontWeight={700} color="tx2">
-              {KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {k.label}
-                </option>
-              ))}
-            </Select>
-          </Flex>
+          <LookAround seen={seen} />
         </Flex>
       )}
       {card && (
@@ -136,6 +116,40 @@ export function ExploreMap({ places, picked, onAdd, busy }: { places: KnownPlace
   );
 }
 
+/** Asks for more places in the part of the map you see. */
+export function LookAround({ seen }: { seen: Seen | null }) {
+  const { trip, legs } = usePlan();
+  const say = useSay();
+  const [kind, setKind] = useState<AreaSearchCategory>("sights");
+  const search = useSearchArea(trip.id);
+  const look = () => {
+    if (!seen) return;
+    const leg = nearestLeg(legs, seen);
+    if (!leg) return;
+    search.mutate(
+      { legId: leg.id, category: kind, ...seen },
+      {
+        onSuccess: (r) => say(r.added ? `${r.added} new ${r.added === 1 ? "place" : "places"} on the map` : "Nothing new around here"),
+        onError: (e) => say(getApiErrorMessage(e), { tone: "bad" }),
+      },
+    );
+  };
+  return (
+    <Flex bg="sf" borderRadius="full" boxShadow="ds1" align="center" pl="4px" pointerEvents="auto" maxW="100%">
+      <Btn size="sm" variant="ghost" icon="search" h="40px" borderRadius="full" isDisabled={!seen} isLoading={search.isPending} onClick={look}>
+        Look around here
+      </Btn>
+      <Select aria-label="What to look for" value={kind} onChange={(e) => setKind(e.target.value as AreaSearchCategory)} variant="unstyled" h="40px" w="104px" fontSize="13.5px" fontWeight={700} color="tx2">
+        {KINDS.map((k) => (
+          <option key={k.value} value={k.value}>
+            {k.label}
+          </option>
+        ))}
+      </Select>
+    </Flex>
+  );
+}
+
 function Legend({ style, children }: { style: CSSProperties; children: string }) {
   return (
     <Flex align="center" gap="5px">
@@ -154,14 +168,14 @@ function nearestLeg(legs: TripLeg[], at: { lat: number; lng: number }): TripLeg 
 }
 
 /** What part of the world the map shows. */
-function Watch({ onMove, onBlank }: { onMove: (v: { lat: number; lng: number; radiusMeters: number }) => void; onBlank: () => void }) {
+export function Watch({ onMove, onBlank }: { onMove: (v: Seen) => void; onBlank?: () => void }) {
   const map = useMap();
   useMapEvents({
     moveend: () => {
       const c = map.getCenter();
       onMove({ lat: c.lat, lng: c.lng, radiusMeters: Math.max(300, Math.round(Math.min(c.distanceTo(map.getBounds().getNorthEast()), 50_000))) });
     },
-    click: onBlank,
+    click: () => onBlank?.(),
   });
   return null;
 }

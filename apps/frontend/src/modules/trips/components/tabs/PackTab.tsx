@@ -1,5 +1,6 @@
 import { Box, Button, Flex, Grid, Text } from "@chakra-ui/react";
 import { useState, type FormEvent } from "react";
+import { useNarrow } from "@/components/layout/narrow";
 import { TIcon } from "@/components/ui/icons";
 import { Btn, Card, Chip, Face, IconBtn, Note, Sheet, Sub, Title } from "@/components/ui/kit";
 import { useSay } from "@/components/ui/say";
@@ -19,6 +20,7 @@ const GROUPS: { key: ChecklistCategory; title: string }[] = [
 
 /** The packing list: tick, add, hand out, take off. */
 export function PackTab() {
+  const narrow = useNarrow();
   const { trip, people, canEdit } = usePlan();
   const say = useSay();
   const me = useAuthStore((s) => s.user?.id ?? "");
@@ -62,8 +64,8 @@ export function PackTab() {
   const taking = (text: string) => add.isPending && add.variables.some((v) => v.text === text);
 
   return (
-    <Grid gap="16px" templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(300px, 1fr) minmax(0, 2.4fr)" }} alignItems="start">
-      <Grid gap="16px" position={{ lg: "sticky" }} top="84px">
+    <Grid gap="16px" templateColumns={narrow ? "minmax(0, 1fr)" : { base: "minmax(0, 1fr)", lg: "minmax(300px, 1fr) minmax(0, 2.4fr)" }} alignItems="start">
+      <Grid gap="16px" position={narrow ? "static" : { lg: "sticky" }} top="84px">
         <Bag packed={items.filter(done).length} all={items.length} />
         {canEdit && (
           <Btn size="lg" icon="plus" onClick={() => setForm({})}>

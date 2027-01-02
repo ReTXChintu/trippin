@@ -213,7 +213,7 @@ export function Facts({ facts, ...rest }: { facts: { label: string; value: strin
           <Text fontSize="12.5px" fontWeight={500} color="tx2">
             {f.label}
           </Text>
-          <Text fontSize="14px" fontWeight={700} lineHeight={1.35} className="num" overflowWrap="anywhere">
+          <Text data-private={f.label === "Number" || undefined} fontSize="14px" fontWeight={700} lineHeight={1.35} className="num" overflowWrap="anywhere">
             {f.value}
           </Text>
         </Box>

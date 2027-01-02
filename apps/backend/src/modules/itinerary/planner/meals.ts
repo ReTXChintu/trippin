@@ -14,7 +14,7 @@ const NOT_FOR_A_MEAL = /^(lodging|hotel|gas_station|grocery_store|supermarket|co
 const BREAKFAST_TYPES = /^(cafe|bakery|coffee_shop|breakfast_restaurant|brunch_restaurant|juice_shop|south_indian_restaurant|indian_restaurant|vegetarian_restaurant)$/;
 const SWEET_TYPES = /^(dessert_shop|ice_cream_shop|confectionery|bakery|coffee_shop|tea_house|juice_shop)$/;
 
-function suits(place: Place, meal: MealType): boolean {
+export function suits(place: Place, meal: MealType): boolean {
   const type = place.subCategory ?? "";
   if (NOT_FOR_A_MEAL.test(type)) return false;
   const kind = placeKind(place);

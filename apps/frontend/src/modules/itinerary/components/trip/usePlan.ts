@@ -26,7 +26,6 @@ export type PlanSheet =
   | { t: "add"; day: number; slot?: number; beforeId?: string; afterId?: string }
   | { t: "change"; day: number }
   | { t: "more" }
-  | { t: "ask" }
   | { t: "summary" }
   | { t: "settings" };
 

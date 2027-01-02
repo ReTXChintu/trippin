@@ -10,6 +10,7 @@ import type { DayFit } from "@/modules/itinerary/types";
 import { getPlaceDetailRich } from "@/modules/places/api/places.api";
 import { useAddPlaceToTrip, useRemovePlaceFromTrip } from "@/modules/places/hooks/usePlaces";
 import { lookOfPlace, placeLook, type KnownPlace } from "@/modules/places/utils/place-look";
+import { useAsk } from "@/store/askStore";
 import { shortName, spell, weekday } from "@/utils/words";
 import { usePlan } from "../usePlan";
 import { FitList, Hero, PlaceTags, Wait, WhyBox } from "./parts";
@@ -22,6 +23,7 @@ export function PlaceSheet({ placeId, about, day }: { placeId: string; about?: b
   const plan = usePlan();
   const { trip, places, openSheet, act, whenOf, legs, itinerary } = plan;
   const say = useSay();
+  const showAsk = useAsk((s) => s.show);
   const close = () => openSheet(null);
   const known = places.get(placeId);
   const stop = plan.onPlan.get(placeId)?.stop;
@@ -93,6 +95,9 @@ export function PlaceSheet({ placeId, about, day }: { placeId: string; about?: b
           </Note>
         )}
         <PhotoRow photos={photos} name={name} />
+        <Btn variant="secondary" icon="chat" onClick={() => showAsk({ name: shortName(name), placeId, day })}>
+          Ask about this
+        </Btn>
         {!about && plan.canEdit && leg && (
           <Btn variant={pickedIn ? "secondary" : "primary"} icon={pickedIn ? "check" : "plus"} isLoading={add.isPending || remove.isPending} onClick={keep}>
             {pickedIn ? "On your list. Take it off" : "Put it on your list"}

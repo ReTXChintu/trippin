@@ -1,5 +1,6 @@
 import { Box, Flex, Grid, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
+import { useNarrow } from "@/components/layout/narrow";
 import type { IconName } from "@/components/ui/icons";
 import { Btn, Card, Chip, Disc, Nothing, Sub, Tag, Title } from "@/components/ui/kit";
 import { useSay } from "@/components/ui/say";
@@ -74,8 +75,9 @@ export function GuidePage({ city }: { city: string | null }) {
 }
 
 export function Guide({ brief }: { brief: LegDestinationBrief }) {
+  const narrow = useNarrow();
   return (
-    <Grid gap="16px" templateColumns={{ base: "minmax(0,1fr)", md: "repeat(2, minmax(0,1fr))", xl: "repeat(3, minmax(0,1fr))" }} alignItems="start">
+    <Grid gap="16px" templateColumns={narrow ? "minmax(0, 1fr)" : { base: "minmax(0,1fr)", md: "repeat(2, minmax(0,1fr))", xl: "repeat(3, minmax(0,1fr))" }} alignItems="start">
       <Part icon="star" title="Known for" empty={brief.specialties.length === 0}>
         <Flex gap="8px" flexWrap="wrap">
           {brief.specialties.map((s) => (

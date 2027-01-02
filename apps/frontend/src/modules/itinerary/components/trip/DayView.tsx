@@ -9,7 +9,8 @@ import type { ItineraryDay } from "@/modules/itinerary/types";
 import { dayGoogleMapsUrl } from "@/modules/itinerary/utils/plan.utils";
 import { dayTotals, takesStops } from "@/modules/itinerary/utils/timeline";
 import { placeLook } from "@/modules/places/utils/place-look";
-import { clockOf, longDay, shortName, todayYmd } from "@/utils/words";
+import { useAsk } from "@/store/askStore";
+import { clockOf, dayWords, longDay, shortName, todayYmd } from "@/utils/words";
 import { Timeline } from "./Timeline";
 import { useDayHints } from "./useDayHints";
 import { usePlan } from "./usePlan";
@@ -63,8 +64,9 @@ const Fact = ({ icon, children }: { icon: IconName; children: React.ReactNode })
 );
 
 /** The day's title, what it adds up to, the sky bar, and what you can do with it. */
-function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType<typeof usePlan>["lineOf"]> }) {
+export function DayHead({ day, line, slim }: { day: ItineraryDay; line: ReturnType<ReturnType<typeof usePlan>["lineOf"]>; slim?: boolean }) {
   const { trip, titleOf, reviewOf, weather, canEdit, openSheet, busy, act, bedOf, legOf } = usePlan();
+  const showAsk = useAsk((s) => s.show);
   const review = reviewOf(day.dayNumber);
   const w = weather.get(day.date);
   const today = day.date === todayYmd();
@@ -77,7 +79,7 @@ function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType
     <Grid gap="10px" mb="4px">
       <Flex justify="space-between" align="flex-start" gap="12px">
         <Box minW={0}>
-          <Title as="h1" size={28} fontSize={{ base: "24px", sm: "28px" }}>
+          <Title as={slim ? "h2" : "h1"} size={28} fontSize={slim ? "21px" : { base: "24px", sm: "28px" }}>
             {titleOf(day)}
           </Title>
           <Text fontSize="13.5px" color="tx2" mt="4px" className="num">
@@ -87,7 +89,7 @@ function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType
         </Box>
         {review && !empty && <VerdictTag verdict={review.verdict} mt="6px" />}
       </Flex>
-      {!empty && <SkyBar blocks={line.blocks.map((b) => ({ from: b.arrive, to: b.leave, travel: b.travels }))} sunset={line.sunset} day={day.dayNumber} height={32} times />}
+      {!empty && <SkyBar blocks={line.blocks.map((b) => ({ from: b.arrive, to: b.leave, travel: b.travels }))} sunset={line.sunset} day={day.dayNumber} height={slim ? 26 : 32} times />}
       {(w || day.dressCode || day.startTime) && (
         <Grid gap="5px">
           {w && (
@@ -120,7 +122,7 @@ function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType
           {h.text}
         </Note>
       ))}
-      <Flex gap="8px" flexWrap="wrap">
+      <Flex gap={slim ? "6px" : "8px"} flexWrap="wrap" sx={slim ? { "& > *": { height: "40px", paddingInline: "11px", fontSize: "13px" } } : undefined}>
         {today && !empty && (
           <Btn as={Link} to={`/trips/${trip.id}/today`} icon="nav">
             What’s next
@@ -131,12 +133,20 @@ function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType
             <Btn variant="secondary" icon="plus" onClick={() => openSheet({ t: "add", day: day.dayNumber })}>
               Add a stop
             </Btn>
-            <Btn variant="secondary" icon="spark" onClick={() => openSheet({ t: "change", day: day.dayNumber })}>
-              Change this day
+            <Btn variant="secondary" icon="spark" aria-label="Change this day" onClick={() => openSheet({ t: "change", day: day.dayNumber })}>
+              {slim ? "Change" : "Change this day"}
             </Btn>
           </>
         )}
-        {route && (
+        <Btn variant="secondary" icon="chat" onClick={() => showAsk({ name: `Day ${day.dayNumber}, ${dayWords(day.date)}`, day: day.dayNumber })}>
+          Ask
+        </Btn>
+        {route && slim && (
+          <Btn as="a" href={route} target="_blank" rel="noreferrer" variant="ghost" colorScheme="gray" aria-label="Open in Google Maps" title="Open in Google Maps">
+            <TIcon name="route" size={19} />
+          </Btn>
+        )}
+        {route && !slim && (
           <Btn as="a" href={route} target="_blank" rel="noreferrer" variant="ghost" colorScheme="gray" icon="link">
             Open in Google Maps
           </Btn>
@@ -146,7 +156,7 @@ function DayHead({ day, line }: { day: ItineraryDay; line: ReturnType<ReturnType
   );
 }
 
-function EmptyDay({ day }: { day: ItineraryDay }) {
+export function EmptyDay({ day }: { day: ItineraryDay }) {
   const { canEdit, openSheet, reviewOf, goTo } = usePlan();
   const edits = canEdit && takesStops(day);
   const review = reviewOf(day.dayNumber);

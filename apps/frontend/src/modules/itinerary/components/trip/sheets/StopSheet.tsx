@@ -6,6 +6,7 @@ import { Btn, Card, IconBtn, Note, Sheet, Sub, Title } from "@/components/ui/kit
 import { useSay } from "@/components/ui/say";
 import { hoursOn } from "@/modules/itinerary/utils/opening";
 import { isEditable, isMeal, isMealSlot, isReturn, isTransfer, lookOfStop, mealLabel, stopIcon, stopTitle } from "@/modules/itinerary/utils/timeline";
+import { useAsk } from "@/store/askStore";
 import { clock, dayWords, minutesOf, shortName, spell, todayYmd } from "@/utils/words";
 import { usePlan } from "../usePlan";
 import { ActTile, Hero, OpenBar, PlaceTags, WhyBox } from "./parts";
@@ -17,6 +18,7 @@ export function StopSheet({ stopId }: { stopId: string }) {
   const plan = usePlan();
   const { openSheet, find, places, photo, reviewOf, act, busy, trip } = plan;
   const say = useSay();
+  const showAsk = useAsk((s) => s.show);
   const close = () => openSheet(null);
   const at = find(stopId);
   const stop = at?.stop;
@@ -150,6 +152,11 @@ export function StopSheet({ stopId }: { stopId: string }) {
         )}
         {isEditable(stop) && <WhyBox title="Why now" place={place} stop={stop} />}
 
+        {isEditable(stop) && (
+          <Btn variant="secondary" icon="chat" onClick={() => showAsk({ name: shortName(stopTitle(stop)), placeId: stop.placeId, day: day.dayNumber })}>
+            Ask about this
+          </Btn>
+        )}
         {(stop.coordinates || edits) && (
           <SimpleGrid columns={3} spacing="8px">
             {stop.coordinates && (

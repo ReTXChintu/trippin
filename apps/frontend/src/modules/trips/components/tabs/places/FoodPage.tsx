@@ -1,6 +1,8 @@
 import { Box, Button, Flex, Grid, Menu, MenuButton, MenuGroup, MenuItem, MenuList, Text } from "@chakra-ui/react";
 import { useState, type ReactNode } from "react";
+import { useNarrow } from "@/components/layout/narrow";
 import { TIcon } from "@/components/ui/icons";
+import { useDesk } from "@/modules/trips/components/desk/useDesk";
 import { Bones, Btn, Card, DayDisc, Note, Nothing, Photo, Sub, Tag, Title } from "@/components/ui/kit";
 import { usePlan } from "@/modules/itinerary/components/trip/usePlan";
 import type { ItineraryDay, ItineraryStop } from "@/modules/itinerary/types";
@@ -17,6 +19,8 @@ type Slot = { day: ItineraryDay; stop: ItineraryStop };
 
 /** Eating well: the dishes to try, every meal of the plan, and places to have them at. */
 export function FoodPage({ city }: { city: string | null }) {
+  const narrow = useNarrow();
+  const desk = useDesk();
   const plan = usePlan();
   const { trip, legs, days, legOf, canEdit, goTo, openSheet, openPlace, photo, act } = plan;
   const { data, isLoading, error, refetch } = useTripEatShopQuery(trip.id);
@@ -67,7 +71,7 @@ export function FoodPage({ city }: { city: string | null }) {
   };
 
   return (
-    <Grid gap="26px" templateColumns={{ base: "minmax(0,1fr)", lg: "minmax(0,1.7fr) minmax(320px,1fr)" }} alignItems="start">
+    <Grid gap="26px" templateColumns={narrow ? "minmax(0, 1fr)" : { base: "minmax(0,1fr)", lg: "minmax(0,1.7fr) minmax(320px,1fr)" }} alignItems="start">
       <Grid gap="24px" minW={0}>
         <TownChips legs={legs} value={leg.id} onChange={(id) => goTo("places", "food", id)} />
         <Box as="section">
@@ -160,7 +164,7 @@ export function FoodPage({ city }: { city: string | null }) {
         )}
       </Grid>
 
-      <Card as="section" p="18px" position={{ lg: "sticky" }} top="84px" maxH={{ lg: "calc(100dvh - 104px)" }} overflowY="auto">
+      <Card as="section" p="18px" position={narrow || desk ? "static" : { lg: "sticky" }} top="84px" maxH={narrow || desk ? undefined : { lg: "calc(100dvh - 104px)" }} overflowY="auto">
         <Title as="h2" size={20}>
           Meals in the plan
         </Title>

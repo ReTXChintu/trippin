@@ -233,7 +233,14 @@ function OneDay({ day, now }: { day: ItineraryDay; now: number | null }) {
                   <Text fontSize="14.5px" fontWeight={700}>
                     {b.title}
                   </Text>
-                  <Sub className="num">{[clockOf(b.startTime), b.provider, b.confirmationNumber && `number ${b.confirmationNumber}`].filter(Boolean).join(", ")}</Sub>
+                  <Sub className="num">
+                    {[clockOf(b.startTime), b.provider].filter(Boolean).join(", ")}
+                    {b.confirmationNumber && (
+                      <span data-private>
+                        {(b.startTime || b.provider) && ", "}number {b.confirmationNumber}
+                      </span>
+                    )}
+                  </Sub>
                 </Box>
               </Flex>
             ))}

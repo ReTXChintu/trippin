@@ -12,7 +12,7 @@ import { canTakeStops, fitsForStop, type SlotFit } from "@/modules/itinerary/pla
 import { reviewDay, reviewPlan, type DayReview, type PlanReview } from "@/modules/itinerary/planner/review";
 import { localDate } from "@/modules/itinerary/planner/sun";
 import { haversineKm, parseTimeToMinutes } from "@/utils/geo";
-import { isEatery } from "@/modules/itinerary/services/itinerary-engine.service";
+import { emptyDays, isEatery } from "@/modules/itinerary/services/itinerary-engine.service";
 import { buildEnv, placeIdsInDays } from "@/modules/itinerary/services/schedule-env.service";
 import { fitsSchema, latePreviewSchema, previewDayChangeSchema } from "@/modules/itinerary/validators/itinerary.validator";
 import {
@@ -25,7 +25,7 @@ import {
 /** Enough to suggest from without checking hundreds of places on every save. */
 const MAX_IDEAS = 40;
 
-function unplannedIds(trip: Trip, itinerary: Itinerary): string[] {
+function unplannedIds(trip: Trip, itinerary: Pick<Itinerary, "days" | "optionalPlaces">): string[] {
   const onPlan = new Set(placeIdsInDays(itinerary.days));
   return [...new Set([...itinerary.optionalPlaces.map((p) => p.placeId), ...getAggregatedSelectedPlaceIds(trip)])].filter(
     (id) => id && !onPlan.has(id),
@@ -101,11 +101,15 @@ export async function getFits(userId: string, input: unknown): Promise<ActionRes
 
   const trip = await TripRepository.findByIdForUser(tripId, userId);
   if (!trip) return { success: false, error: "Trip not found" };
-  const itinerary = await ItineraryRepository.findByTripId(tripId);
-  if (!itinerary) return { success: false, error: "Itinerary not found" };
+  const saved = await ItineraryRepository.findByTripId(tripId);
+  // Before the days are planned, a place can still be tried on them.
+  const started = Boolean(saved?.days.length);
+  if (!started && !placeId) return { success: false, error: "Itinerary not found" };
 
-  const ids = stopId ? [] : placeId ? [placeId] : unplannedIds(trip, itinerary).slice(0, MAX_IDEAS);
-  const env = await buildEnv(trip, [...placeIdsInDays(itinerary.days), ...ids]);
+  const known = { days: saved?.days ?? [], optionalPlaces: saved?.optionalPlaces ?? [] };
+  const ids = stopId ? [] : placeId ? [placeId] : unplannedIds(trip, known).slice(0, MAX_IDEAS);
+  const env = await buildEnv(trip, [...placeIdsInDays(known.days), ...ids]);
+  const itinerary = started ? known : { ...known, days: emptyDays(env) };
   const open = itinerary.days.filter((d) => canTakeStops(d) && !d.stops.some((s) => s.status));
 
   const describe = (stop: ItineraryStop, days: ItineraryDay[]): IdeaFit => {

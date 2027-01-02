@@ -1,4 +1,5 @@
 import { Box, Button, Flex, Spinner, Text } from "@chakra-ui/react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { TIcon } from "@/components/ui/icons";
 import { IconBtn, Photo, Tag } from "@/components/ui/kit";
 import { useSay } from "@/components/ui/say";
@@ -10,17 +11,50 @@ import { gemWord, placeLine, whenWords } from "@/modules/trips/utils/trip-places
 import { useAuthStore } from "@/store/authStore";
 import { shortName } from "@/utils/words";
 
+/** A place on the laptop's desk: it can be dragged, and lights up with its pin on the map. */
+export interface CardOnDesk {
+  grab?: (e: ReactPointerEvent) => void;
+  justDragged: () => boolean;
+  /** Something is being dragged. */
+  dragging: boolean;
+  /** In your hand right now. */
+  held: boolean;
+  /** "Added to Day 2, Sun 24". */
+  mark?: string;
+  height: number;
+  /** The plus picks it, and leaves the day for later. */
+  picking: boolean;
+}
+
 /** A place: its photo, name and what it is. The heart is yours, the plus finds it a day, and once
  * it has one the tag says when. While choosing several, the whole card ticks it. */
-export function PlaceCard({ place, picked, busy, onAdd, choosing, chosen, onChoose }: { place: KnownPlace; picked: boolean; busy?: boolean; onAdd?: () => void; choosing?: boolean; chosen?: boolean; onChoose?: () => void }) {
-  const { trip, onPlan, photo, openPlace, days } = usePlan();
+export function PlaceCard({ place, picked, busy, onAdd, onDrop, choosing, chosen, onChoose, desk }: { place: KnownPlace; picked: boolean; busy?: boolean; onAdd?: () => void; /** Takes it off the list again. */ onDrop?: () => void; desk?: CardOnDesk; choosing?: boolean; chosen?: boolean; onChoose?: () => void }) {
+  const { trip, onPlan, photo, openPlace, days, hover, setHover } = usePlan();
   const id = place.googlePlaceId!;
   const at = onPlan.get(id);
   const gem = gemWord(at?.stop);
   const line = placeLine(trip, place, at?.stop);
   const name = shortName(place.name);
+  const lights = at?.stop.id ?? id;
+  const top = desk ? { base: `${desk.height - 50}px` } : { base: `${118 - 50}px`, md: `${132 - 50}px` };
+  const ring = chosen ? "0 0 0 3px var(--p)" : desk && hover === lights ? `0 0 0 3px ${at ? `var(--d${((at.day.dayNumber - 1) % 8) + 1})` : "var(--p)"}` : undefined;
   return (
-    <Box position="relative" minW={0}>
+    <Box
+      position="relative"
+      minW={0}
+      {...(desk && {
+        onPointerDown: desk.grab,
+        onClickCapture: (e: React.MouseEvent) => {
+          if (!desk.justDragged()) return;
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        onMouseEnter: () => !desk.dragging && setHover(lights),
+        onMouseLeave: () => !desk.dragging && setHover(null),
+        opacity: desk.held ? 0.35 : 1,
+        sx: desk.grab ? { userSelect: "none", WebkitUserSelect: "none", touchAction: "pan-y", "& > button:first-of-type": { cursor: "grab" } } : undefined,
+      })}
+    >
       <Button
         type="button"
         variant="unstyled"
@@ -39,9 +73,9 @@ export function PlaceCard({ place, picked, busy, onAdd, choosing, chosen, onChoo
           src={photo(id, 400)}
           icon={lookOfPlace(place).icon}
           iconSize={30}
-          h={{ base: "118px", md: "132px" }}
+          h={desk ? `${desk.height}px` : { base: "118px", md: "132px" }}
           borderRadius="16px"
-          boxShadow={chosen ? "0 0 0 3px var(--p)" : undefined}
+          boxShadow={ring}
           sx={{ img: { transition: "transform .4s" } }}
         >
           {gem && (
@@ -50,12 +84,13 @@ export function PlaceCard({ place, picked, busy, onAdd, choosing, chosen, onChoo
             </Tag>
           )}
           {at ? (
-            <Tag position="absolute" right="8px" bottom="8px" bg={`day.${((at.day.dayNumber - 1) % 8) + 1}`} color="pin.fg">
-              {whenWords(at)}
+            <Tag position="absolute" right="8px" bottom="8px" maxW="calc(100% - 16px)" bg={`day.${((at.day.dayNumber - 1) % 8) + 1}`} color="pin.fg" {...(desk && { left: "8px", right: "auto" })}>
+              {desk?.mark ?? whenWords(at)}
             </Tag>
           ) : (
             picked &&
-            !onAdd && (
+            !onAdd &&
+            !onDrop && (
               <Tag tone="good" icon="check" position="absolute" right="8px" bottom="8px">
                 Picked
               </Tag>
@@ -79,10 +114,10 @@ export function PlaceCard({ place, picked, busy, onAdd, choosing, chosen, onChoo
       {!choosing && onAdd && (
         <IconBtn
           icon="plus"
-          label={days.length ? `Put ${name} on its best day` : `Pick ${name}`}
+          label={days.length && !desk?.picking ? `Put ${name} on its best day` : `Pick ${name}`}
           position="absolute"
           right="6px"
-          top={{ base: `${118 - 50}px`, md: `${132 - 50}px` }}
+          top={top}
           bg="sf"
           color="ac"
           boxShadow="ds1"
@@ -90,6 +125,20 @@ export function PlaceCard({ place, picked, busy, onAdd, choosing, chosen, onChoo
           isLoading={busy}
           spinner={<Spinner size="sm" />}
           onClick={onAdd}
+        />
+      )}
+      {!choosing && onDrop && !onAdd && (
+        <IconBtn
+          icon="check"
+          label={`${name} is picked. Take it off`}
+          position="absolute"
+          right="6px"
+          top={top}
+          filled
+          boxShadow="ds1"
+          isLoading={busy}
+          spinner={<Spinner size="sm" />}
+          onClick={onDrop}
         />
       )}
     </Box>
