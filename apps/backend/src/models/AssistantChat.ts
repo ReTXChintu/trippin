@@ -12,6 +12,10 @@ export interface AssistantOffer {
   effects: AssistantEffect[];
   /** With real ids, as `changePlan` takes them. */
   changes?: unknown[];
+  /** The changed days exactly as they will be saved, and what the plan looked like then. */
+  meals?: boolean;
+  days?: unknown[];
+  basis?: string;
   items?: { text: string; category: string }[];
   /** What undo calls it once it's done. */
   label?: string;
@@ -25,6 +29,8 @@ export interface AssistantEffect {
   /** New problems it brings, and old ones it solves. */
   brings: string[];
   solves: string[];
+  /** The day as it will be, in order. Missing in offers from before January 2027's v0.5.2. */
+  plan?: { time: string; name: string }[];
 }
 
 export interface AssistantDayNumbers {

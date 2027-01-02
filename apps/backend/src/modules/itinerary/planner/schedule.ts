@@ -880,6 +880,23 @@ function startOfDay(
 const EARLIEST_START = 7 * 60;
 
 /** Re-times a stored day in its current order. Non-strict by default: user edits never lose stops. */
+/** Gives a day the meals it has room for and doesn't have yet, each at its own time. One that would
+ * only come out late is left out. */
+export function addMeals(day: ItineraryDay, env: EngineEnv): { day: ItineraryDay; added: MealType[] } {
+  const ctx = contextForDay(env, day);
+  const has = new Set(day.stops.map((s) => s.mealType));
+  let fresh = AUTO_MEALS.filter((m) => !has.has(m) && mealFitsDay(m, ctx.bounds)).map((m) => makeMealStop(m, day.legId));
+  while (fresh.length > 0) {
+    const lead = day.stops.filter((s) => s.stopType === "transfer");
+    const next = retimeDay({ ...day, stops: [...lead, ...fresh, ...day.stops.filter((s) => s.stopType !== "transfer")] }, env).day;
+    const late = new Set(next.stops.filter((s) => s.stopType === "meal" && parseTimeToMinutes(s.arrivalTime) > MEAL_RULES[s.mealType ?? "lunch"].latestStartMin).map((s) => s.id));
+    const kept = fresh.filter((m) => !late.has(m.id));
+    if (kept.length === fresh.length) return { day: next, added: fresh.map((m) => m.mealType!) };
+    fresh = kept;
+  }
+  return { day, added: [] };
+}
+
 export function retimeDay(
   day: ItineraryDay,
   env: EngineEnv,

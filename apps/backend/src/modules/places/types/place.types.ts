@@ -25,6 +25,12 @@ export interface PlaceReview {
   relativeTime?: string;
 }
 
+/** How people get there. `walk` and `boat`: no car goes there, and `how` says what does. */
+export interface PlaceAccess {
+  by: "road" | "walk" | "boat" | "unsure";
+  how?: string;
+}
+
 export interface Place {
   googlePlaceId?: string;
   name: string;
@@ -56,6 +62,7 @@ export interface Place {
   isMustVisit?: boolean;
   source: PlaceSource;
   formattedAddress?: string;
+  access?: PlaceAccess;
 }
 
 export interface PlaceDetail extends Place {

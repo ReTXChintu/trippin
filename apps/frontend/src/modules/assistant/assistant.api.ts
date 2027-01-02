@@ -19,6 +19,8 @@ export interface DayEffect {
   after: DayNumbers;
   brings: string[];
   solves: string[];
+  /** The day as it will be, in order. */
+  plan?: { time: string; name: string }[];
 }
 /** Something it offers to do. */
 export interface Offer {

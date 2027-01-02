@@ -116,7 +116,7 @@ export function fillMeals(
   day: ItineraryDay,
   env: EngineEnv,
   used: Set<string>,
-  opts: { onlyBroken?: boolean } = {},
+  opts: { onlyBroken?: boolean; /** Only meals with nowhere picked. */ onlyEmpty?: boolean } = {},
 ): ItineraryDay {
   if (!env.foodPlaces?.length || day.dayType === "transfer" || day.dayType === "free") return day;
   const ctx = contextForDay(env, day);
@@ -127,6 +127,7 @@ export function fillMeals(
     const meal = current.stops[index];
     if (!meal) continue;
     if (opts.onlyBroken && !meal.placeId) continue;
+    if (opts.onlyEmpty && meal.placeId) continue;
     const { from, to } = neighbours(current, index, ctx.startPoint);
 
     if (opts.onlyBroken && meal.coordinates) {

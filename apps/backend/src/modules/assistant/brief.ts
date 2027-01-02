@@ -1,7 +1,7 @@
 import { connectDB } from "@/lib/mongodb";
 import { ItineraryRepository } from "@/repositories/itinerary.repository";
 import { TripRepository } from "@/repositories/trip.repository";
-import { placeKind, visitMinutes } from "@/modules/itinerary/planner/place-profile";
+import { noRoad, placeKind, visitMinutes } from "@/modules/itinerary/planner/place-profile";
 import type { PlanReview } from "@/modules/itinerary/planner/review";
 import { localDate } from "@/modules/itinerary/planner/sun";
 import { buildReview } from "@/modules/itinerary/services/itinerary-review.service";
@@ -109,6 +109,7 @@ export function placeLine(t: OpenTrip, place: Place): string {
     place.rating ? `${place.rating}${place.userRatingCount ? ` from ${place.userRatingCount} reviews` : ""}` : "",
     `about ${spell(visitMinutes(place, undefined, t.trip.travelStyle))}`,
     place.entryFee ? `entry ${said(place.entryFee, 40)}` : "",
+    noRoad(place) ? `NO ROAD: ${said(place.access?.how, 160) || (place.access?.by === "boat" ? "by boat" : "on foot")}` : "",
   ].filter(Boolean);
   return `${t.refs.place(id)} ${said(place.name, 80)} (${facts.join(", ")})${day ? `, on Day ${day.dayNumber}` : isPicked(t, id) ? ", picked, no day yet" : ""}`;
 }

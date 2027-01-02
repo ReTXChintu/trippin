@@ -2,6 +2,7 @@ import { ItineraryRepository } from "@/repositories/itinerary.repository";
 import { TripRepository } from "@/repositories/trip.repository";
 import type { ActionResult } from "@/lib/response";
 import { PlacesService } from "@/modules/places/services/places.service";
+import { learnAccess } from "@/modules/places/services/place-access.service";
 import type { Itinerary, ItineraryDay, ItineraryStop } from "@/modules/itinerary/types";
 import type { Place } from "@/modules/places/types/place.types";
 import type { Trip } from "@/modules/trips/types/trip.types";
@@ -46,6 +47,14 @@ export async function buildReview(trip: Trip, itinerary: Itinerary): Promise<Pla
   return reviewPlan(itinerary.days, itinerary.optionalPlaces, env, { ideas, today: localDate(at, trip.destinationCountry) });
 }
 
+/** Places nobody asked about yet: what comes of it shows the next time the plan is read. */
+function learnInBackground(trip: Trip, itinerary: Itinerary): void {
+  const ids = [...new Set([...placeIdsInDays(itinerary.days), ...getAggregatedSelectedPlaceIds(trip)])];
+  void PlacesService.getCachedPlaces(ids)
+    .then(learnAccess)
+    .catch(() => {});
+}
+
 /** Adds the review to any result that carries a plan. A plan without its review is still a plan, so
  * a failure here never hides the plan itself. */
 export async function withReview<T extends object>(
@@ -59,6 +68,7 @@ export async function withReview<T extends object>(
   try {
     const trip = await TripRepository.findByIdForUser(tripId, userId);
     if (!trip) return result;
+    learnInBackground(trip, itinerary);
     return { ...result, data: { ...result.data, review: await buildReview(trip, itinerary) } };
   } catch (err) {
     console.error("Couldn't review the plan", err);

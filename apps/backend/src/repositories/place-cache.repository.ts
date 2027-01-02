@@ -1,6 +1,6 @@
 import { connectDB } from "@/lib/mongodb";
 import { PlaceCache, type IPlaceCacheDocument } from "@/models/PlaceCache";
-import type { Place, PlaceDetail } from "@/modules/places/types/place.types";
+import type { Place, PlaceAccess, PlaceDetail } from "@/modules/places/types/place.types";
 import {
   hasRichPlaceDetail,
   hydratePlaceDetailPhotos,
@@ -36,6 +36,7 @@ function mergePlaceWithExisting(existing: PlaceDetail, incoming: Place): PlaceDe
     priceRange: prev.priceRange,
     userRatingCount: prev.userRatingCount ?? base.userRatingCount,
     priceLevel: prev.priceLevel ?? base.priceLevel,
+    access: base.access ?? prev.access,
   };
 }
 
@@ -108,6 +109,7 @@ export class PlaceCacheRepository {
     const plain = toPlainPlaceDetail({
       ...(existing?.place ? toPlainPlace(existing.place as Place) : {}),
       ...detail,
+      access: detail.access ?? (existing?.place as Place | undefined)?.access,
       googlePlaceId,
     });
 
@@ -137,6 +139,12 @@ export class PlaceCacheRepository {
   static async setPhotoNames(googlePlaceId: string, photoNames: string[]): Promise<void> {
     await connectDB();
     await PlaceCache.updateOne({ googlePlaceId }, { $set: { "place.photoName": photoNames[0], "place.photoNames": photoNames } });
+  }
+
+  /** Only how to get there: how old the rest of the place is doesn't change. */
+  static async setAccess(access: Map<string, PlaceAccess>): Promise<void> {
+    await connectDB();
+    await PlaceCache.bulkWrite([...access].map(([googlePlaceId, way]) => ({ updateOne: { filter: { googlePlaceId }, update: { $set: { "place.access": way } } } })));
   }
 
   static async upsertMany(places: Place[]): Promise<Place[]> {

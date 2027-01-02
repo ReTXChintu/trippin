@@ -5,13 +5,14 @@ import { connectDB } from "@/lib/mongodb";
 import { getOwnerApiKeysForTrip } from "@/lib/services/trip-api-keys.service";
 import { AssistantChat, AssistantUse, type AssistantMessage, type AssistantOffer } from "@/models/AssistantChat";
 import { openTrip, said, tripsText, tripText, type OpenTrip } from "@/modules/assistant/brief";
-import { changePlan, planChanges } from "@/modules/assistant/changes";
+import { basisOf, changePlan, planChanges } from "@/modules/assistant/changes";
 import { ABOUT_TRIPPIN, MANNERS } from "@/modules/assistant/knowledge";
 import { REPLY, runTool, toolsFor, type Findings, type Tool } from "@/modules/assistant/tools";
 import { withReview } from "@/modules/itinerary/services/itinerary-review.service";
-import { openPlan, saveChangedDays, undoItineraryChange } from "@/modules/itinerary/services/itinerary.service";
+import { openPlan, saveChangedDays, settleDays, undoItineraryChange } from "@/modules/itinerary/services/itinerary.service";
 import type { PlanReview } from "@/modules/itinerary/planner/review";
-import type { Itinerary } from "@/modules/itinerary/types";
+import type { Itinerary, ItineraryDay } from "@/modules/itinerary/types";
+import { learnAccess } from "@/modules/places/services/place-access.service";
 import { withPhotos } from "@/modules/places/services/place-photos.service";
 import { PlacesService } from "@/modules/places/services/places.service";
 import type { Place } from "@/modules/places/types/place.types";
@@ -91,7 +92,7 @@ async function placesIn(messages: AssistantMessage[], tripId: string): Promise<P
 /** The ids behind an offer are the server's own business. */
 function forPerson(m: AssistantMessage): AssistantMessage {
   if (!m.offer) return m;
-  const { changes: _changes, items: _items, ...offer } = m.offer;
+  const { changes: _changes, items: _items, days: _days, basis: _basis, meals: _meals, ...offer } = m.offer;
   return { ...m, offer };
 }
 
@@ -151,6 +152,9 @@ export async function ask(userId: string, raw: unknown): Promise<Result<Talk>> {
   if (tripId && !t) return no("Trip not found");
 
   const use = { userId, day: today() };
+  // Which places have no road: asked for now, so the answer is there when something is worked out.
+  if (t) void learnAccess([...new Set([...t.plan.days.flatMap((d) => d.stops.map((s) => s.placeId)), ...t.legs.flatMap((l) => l.selectedPlaceIds)])].flatMap((id) => t.places.get(id) ?? []));
+
   const count = await AssistantUse.findOneAndUpdate(use, { $inc: { asked: 1 }, $setOnInsert: { at: new Date() } }, { upsert: true, returnDocument: "after" });
   const giveBack = () => AssistantUse.updateOne(use, { $inc: { asked: -1 } });
   if (count.asked > ASKS_PER_DAY) {
@@ -315,10 +319,15 @@ export async function answerOffer(userId: string, raw: unknown): Promise<Result<
     const changes = planChanges.parse(offer.changes);
     const opened = await openPlan(userId, tripId, changes.flatMap((c) => ("placeId" in c && c.placeId ? [c.placeId] : [])));
     if (!opened) return back("Trip not found");
-    const next = changePlan(opened.plan, opened.env, changes);
-    if (!next.lines.length || next.lines.join("|") !== offer.lines.join("|")) return back("Your plan has changed since this was worked out. Ask again for a fresh one.", 409);
+    const next = changePlan(opened.plan, opened.env, changes, offer.days ? offer.meals !== false : false);
+    const numbers = new Set(next.days.map((d) => d.dayNumber));
+    const same = next.lines.length > 0 && next.lines.join("|") === offer.lines.join("|") && (!offer.days || offer.basis === basisOf(opened.trip, opened.plan.days, [...numbers]));
+    if (!same) return back("Your plan has changed since this was worked out. Ask again for a fresh one.", 409);
     const label = `Ask Trippin: ${offer.title}`;
-    const itinerary = await saveChangedDays(userId, opened, next, label);
+    // The very days that were shown. Offers from before v0.5.2 don't carry them.
+    const changed = new Map(next.days.map((d) => [d.dayNumber, d]));
+    const days = (offer.days as ItineraryDay[] | undefined) ?? (await settleDays(opened.env, opened.plan.days.map((d) => changed.get(d.dayNumber) ?? d), numbers)).filter((d) => numbers.has(d.dayNumber));
+    const itinerary = await saveChangedDays(userId, opened, { ...next, days }, label);
     await set({ label });
     const answer = await withReview(userId, tripId, { success: true, data: { itinerary } });
     return { success: true, data: { offer: shown({ state: to, label }), itinerary, review: answer.success ? answer.data?.review : undefined } };

@@ -1,15 +1,17 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AssistantDayNumbers, AssistantEffect } from "@/models/AssistantChat";
 import { changeDay, DAY_CHANGES } from "@/modules/itinerary/planner/change-day";
 import { canTakeStops } from "@/modules/itinerary/planner/fits";
-import { atRestaurant, fillMeals } from "@/modules/itinerary/planner/meals";
+import { atRestaurant } from "@/modules/itinerary/planner/meals";
 import { placeOnDay } from "@/modules/itinerary/planner/place-on-day";
 import { reviewDay } from "@/modules/itinerary/planner/review";
-import { retimeDay, type EngineEnv } from "@/modules/itinerary/planner/schedule";
+import { addMeals, mealLabel, retimeDay, type EngineEnv } from "@/modules/itinerary/planner/schedule";
 import { addCustomStop, moveStopBetweenDays, reorderDayStops } from "@/modules/itinerary/services/itinerary-engine.service";
 import type { Itinerary, ItineraryDay, ItineraryStop, OptionalItineraryPlace } from "@/modules/itinerary/types";
 import { clock12, weekdayName } from "@/modules/places/utils/opening-hours.utils";
-import { getAggregatedSelectedPlaceIds } from "@/modules/trips/utils/trip-leg.utils";
+import type { Trip } from "@/modules/trips/types/trip.types";
+import { getAggregatedSelectedPlaceIds, getEffectiveLegs } from "@/modules/trips/utils/trip-leg.utils";
 import { minutesToTime, parseTimeToMinutes } from "@/utils/geo";
 
 const day = z.coerce.number().int().min(1);
@@ -32,9 +34,11 @@ export const planChange = z.discriminatedUnion("do", [
   z.object({ do: z.literal("eat"), stopId: id, placeId: id }),
   /** Something that isn't a place: a rest, a class, calling home. */
   z.object({ do: z.literal("add"), day, name: z.string().trim().min(1).max(80), minutes: z.coerce.number().int().min(10).max(720).default(60), time: time.optional() }),
+  /** Breakfast, lunch and dinner, as far as the day has room for them and doesn't have them. */
+  z.object({ do: z.literal("meals"), day }),
 ]);
 export type PlanChange = z.infer<typeof planChange>;
-export const planChanges = z.array(planChange).min(1).max(20);
+export const planChanges = z.array(planChange).min(1).max(40);
 
 export interface ChangedPlan {
   /** Only the days that are different. */
@@ -42,12 +46,15 @@ export interface ChangedPlan {
   optionalPlaces: OptionalItineraryPlace[];
   /** Places that are on a day now. */
   put: { placeId: string; dayNumber: number }[];
+  /** Days that got meals, which still need somewhere to eat. */
+  meals: Set<number>;
   lines: string[];
   /** What couldn't be done, and why. */
   refused: string[];
 }
 
 const onDay = (d: ItineraryDay) => `Day ${d.dayNumber}, ${weekdayName(d.date).slice(0, 3)} ${Number(d.date.slice(8, 10))}`;
+const isSight = (s: ItineraryStop) => Boolean(s.placeId) && !derived(s) && s.stopType !== "meal" && s.stopType !== "food";
 const derived = (s: ItineraryStop) => s.stopType === "transfer" || s.stopType === "return";
 const spell = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 
@@ -60,8 +67,9 @@ const TIDIED: Record<(typeof DAY_CHANGES)[number], string> = {
   cheap: "made cheaper",
 };
 
-/** Works out a list of changes without saving anything. What can't be done is left out and said. */
-export function changePlan(plan: Pick<Itinerary, "days" | "optionalPlaces">, env: EngineEnv, changes: PlanChange[]): ChangedPlan {
+/** Works out a list of changes without saving anything. What can't be done is left out and said. A
+ * day that had nothing on it gets its meals too, unless `meals` is false. */
+export function changePlan(plan: Pick<Itinerary, "days" | "optionalPlaces">, env: EngineEnv, changes: PlanChange[], meals = true): ChangedPlan {
   const days = new Map(plan.days.map((d) => [d.dayNumber, d]));
   const changed = new Set<number>();
   const picked = new Set(getAggregatedSelectedPlaceIds(env.trip));
@@ -69,6 +77,8 @@ export function changePlan(plan: Pick<Itinerary, "days" | "optionalPlaces">, env
   const put: ChangedPlan["put"] = [];
   const lines: string[] = [];
   const refused: string[] = [];
+  const wantMeals = new Set<number>();
+  const gotMeals = new Set<number>();
 
   const save = (...next: ItineraryDay[]) => {
     for (const d of next) {
@@ -215,9 +225,40 @@ export function changePlan(plan: Pick<Itinerary, "days" | "optionalPlaces">, env
         save(addCustomStop(target!, { name: c.name, durationMinutes: c.minutes, fixedStartTime: c.time }, env).day);
         lines.push(`Add ${c.name} (${spell(c.minutes)}) to ${onDay(target!)}`);
         break;
+      case "meals":
+        wantMeals.add(c.day);
+        break;
     }
   }
-  return { days: [...changed].sort((a, b) => a - b).map((n) => days.get(n)!), optionalPlaces, put, lines, refused };
+
+  // Last, so they go around everything else that is on the day by now.
+  if (meals) for (const d of plan.days) if (changed.has(d.dayNumber) && !d.stops.some((s) => !derived(s)) && days.get(d.dayNumber)!.stops.some(isSight) && !days.get(d.dayNumber)!.stops.some((s) => s.stopType === "food")) wantMeals.add(d.dayNumber);
+  for (const n of [...wantMeals].sort((a, b) => a - b)) {
+    const fed = addMeals(days.get(n)!, env);
+    if (!fed.added.length) {
+      refused.push(`${onDay(fed.day)} has no room for more meals, or has them already.`);
+      continue;
+    }
+    save(fed.day);
+    gotMeals.add(n);
+    const names = fed.added.map((m, i) => (i ? mealLabel(m).toLowerCase() : mealLabel(m)));
+    lines.push(`${[names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ")} on ${onDay(fed.day)}`);
+  }
+  return { days: [...changed].sort((a, b) => a - b).map((n) => days.get(n)!), optionalPlaces, put, meals: gotMeals, lines, refused };
+}
+
+/** What an offer was worked out from: the days it changes, and what decides their times. When this is
+ * still the same, the days it showed are still right. */
+export function basisOf(trip: Trip, days: ItineraryDay[], dayNumbers: number[]): string {
+  const from = {
+    days: days
+      .filter((d) => dayNumbers.includes(d.dayNumber))
+      .map((d) => [d.date, d.dayType, d.startTime, d.stops.map((s) => [s.placeId, s.placeName, s.stopType, s.arrivalTime, s.departureTime, s.fixedStartTime, s.locked, s.status, s.notes, s.cost])]),
+    trip: [trip.dailyStartTime, trip.dailyEndTime, trip.transportationMode, trip.travelStyle, trip.useFlexibleSchedule],
+    stays: getEffectiveLegs(trip).map((l) => [l.startDate, l.endDate, l.arrivalTime, l.departureTime, l.hotelCoordinates, l.stays.map((s) => [s.checkInDate, s.checkOutDate, s.coordinates])]),
+    booked: trip.bookings.map((b) => [b.type, b.startDate, b.startTime, b.endDate, b.endTime]),
+  };
+  return createHash("sha256").update(JSON.stringify(from)).digest("hex").slice(0, 24);
 }
 
 const numbers = (d: ItineraryDay, env: EngineEnv): { n: AssistantDayNumbers; issues: string[] } => {
@@ -225,24 +266,24 @@ const numbers = (d: ItineraryDay, env: EngineEnv): { n: AssistantDayNumbers; iss
   const name = (stopId?: string) => d.stops.find((s) => s.id === stopId)?.placeName;
   return {
     n: { verdict: r.verdict, stops: r.visits, driveMinutes: r.driveMinutes, ends: d.stops.length ? minutesToTime(r.endMin % 1440) : "" },
-    issues: r.issues.filter((i) => i.level !== "note").map((i) => (name(i.stopId) ? `${name(i.stopId)}: ${i.text}` : i.text)),
+    // A place without a road isn't a fault of the day, but nobody should find out at the jetty.
+    issues: r.issues.filter((i) => i.level !== "note" || i.about === "access").map((i) => (name(i.stopId) ? `${name(i.stopId)}: ${i.text}` : i.text)),
   };
 };
 
 /** What the changes do to each day. The numbers are the planner's own, never the model's. */
-export function effectsOf(before: ItineraryDay[], changed: ItineraryDay[], env: EngineEnv): AssistantEffect[] {
-  const used = new Set(before.flatMap((d) => (changed.some((c) => c.dayNumber === d.dayNumber) ? [] : d.stops.map((s) => s.placeId))));
-  return changed.map((next) => {
+export function effectsOf(before: ItineraryDay[], settled: ItineraryDay[], env: EngineEnv): AssistantEffect[] {
+  return settled.map((next) => {
     const was = numbers(before.find((d) => d.dayNumber === next.dayNumber)!, env);
-    // Saving gives a meal that no longer works out another table, so the numbers count on it too.
-    const now = numbers(retimeDay(fillMeals(next, env, used, { onlyBroken: true }), env).day, env);
+    const now = numbers(next, env);
     return {
       dayNumber: next.dayNumber,
       date: next.date,
       before: was.n,
       after: now.n,
       brings: now.issues.filter((i) => !was.issues.includes(i)),
-      solves: was.issues.filter((i) => !now.issues.includes(i)),
+      solves: was.issues.filter((i) => !now.issues.includes(i) && !i.includes("No road goes here.")),
+      plan: next.stops.map((s) => ({ time: s.arrivalTime, name: s.stopType === "return" ? "Back at the stay" : s.stopType === "meal" ? (s.placeId ? `${mealLabel(s.mealType)}, ${s.placeName}` : `${mealLabel(s.mealType)}, nowhere picked yet`) : s.placeName })),
     };
   });
 }

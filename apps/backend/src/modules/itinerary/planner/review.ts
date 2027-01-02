@@ -6,7 +6,7 @@ import { changeDay, changesFor, type DayChange } from "@/modules/itinerary/plann
 import { bestSlot, canTakeStops, fitsForStop } from "@/modules/itinerary/planner/fits";
 import { isMovable } from "@/modules/itinerary/planner/order";
 import { dayTotals, onOneClock, paceScore, verdictFor, type DayTotals, type Verdict } from "@/modules/itinerary/planner/pace";
-import { placeProfile } from "@/modules/itinerary/planner/place-profile";
+import { noRoad, placeProfile } from "@/modules/itinerary/planner/place-profile";
 import { contextForDay, isDroppable, openWindows, type EngineEnv } from "@/modules/itinerary/planner/schedule";
 import { getUncoveredNights } from "@/modules/trips/utils/stay.utils";
 import { getEffectiveLegs } from "@/modules/trips/utils/trip-leg.utils";
@@ -20,6 +20,8 @@ export interface DayIssue {
   stopId?: string;
   level: IssueLevel;
   text: string;
+  /** access: no car goes there. */
+  about?: "access";
 }
 
 export interface FreeGap {
@@ -74,6 +76,8 @@ export interface PlanReview {
 
 const LONG_DRIVE = 90;
 const NOTABLE_GAP = 40;
+/** Leaving somewhere by boat or on foot later than this before sunset is cutting it fine. */
+const BACK_BEFORE_DARK = 45;
 
 const spell = (minutes: number) => {
   const h = Math.floor(minutes / 60);
@@ -120,6 +124,17 @@ function issuesFor(day: ItineraryDay, env: EngineEnv, sunset: number | undefined
         else if (next) add("bad", `Opens at ${clock12(next.start)}. You'd get there at ${at}.`);
         else add("bad", `Shut by ${clock12(windows[windows.length - 1].end)}. You'd get there at ${at}.`);
       }
+    }
+
+    if (isSight(stop) && place && noRoad(place) && !stop.status) {
+      const how = place.access?.how ? ` ${place.access.how}.` : "";
+      const dark = sunset !== undefined && end > sunset - BACK_BEFORE_DARK;
+      issues.push({
+        stopId: stop.id,
+        about: "access",
+        level: dark ? "warn" : "note",
+        text: dark ? `No road goes here, and you'd only leave at ${clock12(end)} with sunset at ${clock12(sunset)}.${how}` : `No road goes here.${how}`,
+      });
     }
 
     if (stop.fixedStartTime && !stop.status) {
@@ -320,6 +335,19 @@ function checksFor(days: ItineraryDay[], reviews: DayReview[], optional: Optiona
         stopId: far.id,
         title: `${spell(far.travelDurationMinutes)} on the road, ${name}`,
         detail: `To ${far.placeName}. Leave by ${clock12(leave)}${trip.transportationMode === "Cab" ? ", and book the car the day before" : ""}.`,
+      });
+    }
+
+    for (const issue of review.issues) {
+      const stop = issue.about === "access" && issue.level === "note" ? day.stops.find((s) => s.id === issue.stopId) : undefined;
+      if (!stop || checks.some((c) => c.stopId === stop.id && c.level !== "note")) continue;
+      checks.push({
+        id: `access-${day.date}-${stop.id}`,
+        level: "note",
+        dayNumber: day.dayNumber,
+        stopId: stop.id,
+        title: `No road to ${stop.placeName}, ${name}`,
+        detail: `${issue.text.replace("No road goes here.", "").trim()} The travel time shown is by road, so allow more.`.trim(),
       });
     }
 

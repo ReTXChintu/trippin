@@ -156,6 +156,21 @@ async function retimeWithRoutes(
   return { days: next, dropped };
 }
 
+/** Days as they will be saved: a restaurant that no longer works out gets another in its place, the
+ * meals of `meals` days get one, and the times are by the real roads. Whoever shows a change before
+ * it is made has to show this, or the saved day comes out different. */
+export async function settleDays(env: ScheduleEnv, days: ItineraryDay[], dayNumbers: Set<number>, meals: Set<number> = new Set()): Promise<ItineraryDay[]> {
+  const used = new Set(days.flatMap((d) => (dayNumbers.has(d.dayNumber) ? [] : d.stops.map((s) => s.placeId))));
+  // A restaurant the planner picked follows the day.
+  let next = days.map((d) => (dayNumbers.has(d.dayNumber) ? fillMeals(d, env, used, { onlyBroken: true }) : d));
+  if (meals.size > 0) {
+    const fill = () => next.map((d) => (meals.has(d.dayNumber) ? fillMeals(d, env, used, { onlyEmpty: true }) : d));
+    next = fill();
+    if (await findFoodForEmptyMeals(next.filter((d) => meals.has(d.dayNumber)), env)) next = fill();
+  }
+  return (await retimeWithRoutes(env, next, { dayNumbers })).days;
+}
+
 async function commit(
   trip: Trip,
   existing: Itinerary | null,
@@ -374,15 +389,9 @@ async function applyDayEdit(
   opts: { optionalPlaces?: OptionalItineraryPlace[]; extraPlaces?: Place[] } = {},
 ): Promise<Itinerary> {
   const byNumber = new Map(changed.map((d) => [d.dayNumber, d]));
-  const env = await buildEnv(trip, placeIdsInDays(existing.days), opts.extraPlaces);
-  // A restaurant the planner picked follows the day: when the edit left it out of the way or shut,
-  // another one takes its place.
-  const used = new Set(existing.days.flatMap((d) => (byNumber.has(d.dayNumber) ? [] : d.stops.map((s) => s.placeId))));
-  const merged = existing.days.map((d) => {
-    const next = byNumber.get(d.dayNumber);
-    return next ? fillMeals(next, env, used, { onlyBroken: true }) : d;
-  });
-  const { days } = await retimeWithRoutes(env, merged, { dayNumbers: new Set(byNumber.keys()) });
+  // The new days too: a place that just came in has hours and a best time of its own.
+  const env = await buildEnv(trip, placeIdsInDays([...existing.days, ...changed]), opts.extraPlaces);
+  const days = await settleDays(env, existing.days.map((d) => byNumber.get(d.dayNumber) ?? d), new Set(byNumber.keys()));
   return commit(trip, existing, { days, optionalPlaces: opts.optionalPlaces }, label);
 }
 
@@ -714,14 +723,15 @@ export async function openPlan(userId: string, tripId: string, placeIds: string[
   return { trip, plan: itinerary?.days.length ? itinerary : blankItinerary(trip, env), env };
 }
 
-/** Saves days that were already worked out as one change: one line in the history, one undo. */
+/** Saves days that were already settled, exactly as they are: one line in the history, one undo. */
 export async function saveChangedDays(
   userId: string,
   { trip, plan }: { trip: Trip; plan: Itinerary },
   change: { days: ItineraryDay[]; optionalPlaces: OptionalItineraryPlace[]; put: { placeId: string; dayNumber: number }[] },
   label: string,
 ): Promise<Itinerary> {
-  const itinerary = await applyDayEdit(trip, plan, change.days, label, { optionalPlaces: change.optionalPlaces });
+  const byNumber = new Map(change.days.map((d) => [d.dayNumber, d]));
+  const itinerary = await commit(trip, plan, { days: plan.days.map((d) => byNumber.get(d.dayNumber) ?? d), optionalPlaces: change.optionalPlaces }, label);
   for (const { placeId, dayNumber } of change.put) {
     const day = itinerary.days.find((d) => d.dayNumber === dayNumber);
     // Read again each time: picking one place must not lose the one before.

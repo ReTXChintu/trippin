@@ -153,7 +153,7 @@ const BY_CATEGORY: Record<string, PlaceKind> = {
   Food: "restaurant",
 };
 
-type Profileable = Pick<Place, "name" | "category" | "subCategory" | "tags" | "userRatingCount">;
+type Profileable = Pick<Place, "name" | "category" | "subCategory" | "tags" | "userRatingCount" | "access">;
 
 export function placeKind(place: Profileable, stopType?: ItineraryStopType): PlaceKind {
   const primary = place.subCategory ? BY_TYPE[place.subCategory] : undefined;
@@ -170,8 +170,15 @@ export function placeKind(place: Profileable, stopType?: ItineraryStopType): Pla
 
 export function placeProfile(place: Profileable, stopType?: ItineraryStopType): PlaceProfile {
   const kind = placeKind(place, stopType);
-  return { kind, ...PROFILES[kind] };
+  const usual = PROFILES[kind];
+  if (!noRoad(place)) return { kind, ...usual };
+  // The way back is a boat or a path, so it's for the day and not for sunset.
+  const day = usual.best.filter(([from]) => from < h(14)).map(([from, to]): [number, number] => [from, Math.min(to, h(14))]);
+  return { kind, ...usual, best: day.length ? day : [[h(8), h(14)]], weight: Math.max(usual.weight, 0.2), sunset: undefined };
 }
+
+/** True when a car can't take you there. */
+export const noRoad = (place: Pick<Place, "access"> | undefined): boolean => place?.access?.by === "walk" || place?.access?.by === "boat";
 
 const STYLE_FACTOR: Record<string, number> = { Relaxed: 1.25, "Fast Paced": 0.8 };
 

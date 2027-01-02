@@ -1,10 +1,12 @@
 import { haversineKm } from "@/utils/geo";
 import type { AssistantOffer } from "@/models/AssistantChat";
 import { getUserApiKeys } from "@/lib/services/trip-api-keys.service";
-import { changePlan, effectsOf, planChanges, type PlanChange } from "@/modules/assistant/changes";
+import { basisOf, changePlan, effectsOf, planChanges, type PlanChange } from "@/modules/assistant/changes";
 import { at, dayName, isPicked, placeLine, said, spell, type OpenTrip } from "@/modules/assistant/brief";
 import { getFits, type IdeaFit } from "@/modules/itinerary/services/itinerary-review.service";
+import { settleDays } from "@/modules/itinerary/services/itinerary.service";
 import { placeKind, type PlaceKind } from "@/modules/itinerary/planner/place-profile";
+import { learnAccess } from "@/modules/places/services/place-access.service";
 import { PlacesService } from "@/modules/places/services/places.service";
 import { mapSearchResultToPlace } from "@/modules/places/utils/google-places.mapper";
 import { getBudgetSummary } from "@/modules/trips/services/trip-budget.service";
@@ -79,14 +81,14 @@ const CHANGE: Tool[] = [
   {
     name: "suggest_changes",
     description:
-      "Works out changes to the plan and offers them with a Do it button. Nothing is saved until the person presses it. Says what each day becomes. Calling it again replaces the offer.\nEach change has `do` and its own fields:\nput: place (p4) or stop (d2s3), day, and position (1 = first) only if the order matters. Adds it, or moves it from wherever it is.\nremove: stop.\nminutes: stop, minutes. How long to stay.\ntime: stop, time (HH:mm) for a fixed start, or no time to let it float.\npin: stop, on (true or false).\norder: day, stops in the new order.\nstart: day, time. When the day begins.\ntidy: day, how: order (best order), later (sleep in), drive (less driving), easy (fewer stops), beach (more beach), cheap (cheaper).\neat: stop (a meal), place (a restaurant).\nadd: day, name, minutes, time (optional). Something that isn't a place, like a rest.",
+      "Works out changes to the plan and offers them with a Do it button. Nothing is saved until the person presses it. Says what each day becomes. Calling it again replaces the offer.\nEach change has `do` and its own fields:\nput: place (p4) or stop (d2s3), day, and position (1 = first) only if the order matters. Adds it, or moves it from wherever it is.\nremove: stop.\nminutes: stop, minutes. How long to stay.\ntime: stop, time (HH:mm) for a fixed start, or no time to let it float.\npin: stop, on (true or false).\norder: day, stops in the new order.\nstart: day, time. When the day begins.\ntidy: day, how: order (best order), later (sleep in), drive (less driving), easy (fewer stops), beach (more beach), cheap (cheaper).\neat: stop (a meal), place (a restaurant).\nadd: day, name, minutes, time (optional). Something that isn't a place, like a rest.\nmeals: day. Adds breakfast, lunch and dinner where the day has room and doesn't have them, with a restaurant each. A day that had nothing on it gets them by itself.",
     parameters: params(
       {
         title: text("What it does, in a few words, like 'Make Day 4 lighter'"),
         changes: list(
           params(
             {
-              do: { type: "string", enum: ["put", "remove", "minutes", "time", "pin", "order", "start", "tidy", "eat", "add"] },
+              do: { type: "string", enum: ["put", "remove", "minutes", "time", "pin", "order", "start", "tidy", "eat", "add", "meals"] },
               place: { type: "string" },
               stop: { type: "string" },
               day: { type: "integer" },
@@ -102,6 +104,7 @@ const CHANGE: Tool[] = [
           ),
           "In the order they should happen",
         ),
+        meals: { type: "boolean", description: "false only when they don't want meals on days that were empty" },
       },
       ["title", "changes"],
     ),
@@ -135,7 +138,7 @@ export async function runTool(t: OpenTrip, name: string, args: Args, found: Find
     case "find_places":
       return t.role === "viewer" ? "They can only look at this trip." : findPlaces(t, args, found);
     case "suggest_changes":
-      return t.role === "viewer" ? "They can only look at this trip." : suggestChanges(t, args, found);
+      return t.role === "viewer" ? "They can only look at this trip." : await suggestChanges(t, args, found);
     case "suggest_packing":
       return t.role === "viewer" ? "They can only look at this trip." : suggestPacking(t, args, found);
     default:
@@ -148,6 +151,7 @@ const FIT = { yes: "fits", tight: "tight", no: "doesn't fit" };
 async function placeDetails(t: OpenTrip, args: Args): Promise<string> {
   const ids = [...new Set(many(args.places).map((r) => t.refs.id(r, "p")))].filter((x): x is string => Boolean(x)).slice(0, 6);
   if (!ids.length) return "None of those is a place on this trip. Use list_places for their short names.";
+  await knowAccess(t, ids);
   const comments = await listComments(t.userId, t.trip.id);
   const out: string[] = [];
   for (const id of ids) {
@@ -284,20 +288,61 @@ function readChanges(t: OpenTrip, raw: unknown): { changes: PlanChange[] } | { w
   return { changes: parsed.data };
 }
 
-function suggestChanges(t: OpenTrip, args: Args, found: Findings): string {
+/** As long as an answer may wait to hear which places have no road. */
+const ACCESS_WAIT_MS = 12_000;
+
+/** Makes sure the planner knows how these places are reached, as far as that can be found out. */
+async function knowAccess(t: OpenTrip, ids: string[]): Promise<void> {
+  const unknown = ids.filter((id) => t.places.has(id) && !t.places.get(id)!.access);
+  if (!unknown.length) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([learnAccess(unknown.map((id) => t.places.get(id)!)), new Promise<void>((done) => (timer = setTimeout(done, ACCESS_WAIT_MS)))]);
+  clearTimeout(timer);
+  for (const p of await PlacesService.getCachedPlaces(unknown)) {
+    if (!p.access) continue;
+    for (const known of [t.places, t.env.placesById]) {
+      const was = known.get(p.googlePlaceId!);
+      if (was) known.set(p.googlePlaceId!, { ...was, access: p.access });
+    }
+  }
+}
+
+async function suggestChanges(t: OpenTrip, args: Args, found: Findings): Promise<string> {
   const read = readChanges(t, args.changes);
   if ("wrong" in read) return `Not offered. ${read.wrong}.`;
+  await knowAccess(t, [...new Set([...read.changes.flatMap((c) => ("placeId" in c && c.placeId ? [c.placeId] : [])), ...t.plan.days.flatMap((d) => d.stops.map((s) => s.placeId))])].filter(Boolean));
   // A place from the ideas isn't loaded with the plan: the planner has to know it.
   const env = { ...t.env, placesById: new Map([...t.places, ...t.env.placesById]) };
-  const next = changePlan(t.plan, env, read.changes);
+  const next = changePlan(t.plan, env, read.changes, args.meals !== false);
   if (!next.lines.length) return `Not offered. ${next.refused.join(" ")}`;
-  const effects = effectsOf(t.plan.days, next.days, env);
-  found.offer = { kind: "plan", title: said(String(args.title ?? ""), 80) || "Change the plan", state: "open", lines: next.lines, effects, changes: read.changes };
+  // What is shown is what gets saved: real roads and real restaurants, not a first guess.
+  const numbers = new Set(next.days.map((d) => d.dayNumber));
+  const changed = new Map(next.days.map((d) => [d.dayNumber, d]));
+  const days = (await settleDays(env, t.plan.days.map((d) => changed.get(d.dayNumber) ?? d), numbers, next.meals)).filter((d) => numbers.has(d.dayNumber));
+  // Restaurants found for it needn't be looked for again if it tries something else.
+  t.env.foodPlaces = env.foodPlaces;
+  for (const s of days.flatMap((d) => d.stops)) {
+    const p = s.placeId ? env.placesById.get(s.placeId) : undefined;
+    if (p && !t.places.has(s.placeId)) t.places.set(s.placeId, p);
+  }
+  const effects = effectsOf(t.plan.days, days, env);
+  found.offer = {
+    kind: "plan",
+    title: said(String(args.title ?? ""), 80) || "Change the plan",
+    state: "open",
+    lines: next.lines,
+    effects,
+    changes: read.changes,
+    meals: args.meals !== false,
+    // Without the empty fields, which the database would turn into nulls.
+    days: JSON.parse(JSON.stringify(days)),
+    basis: basisOf(t.trip, t.plan.days, [...numbers]),
+  };
   const tell = (n: { verdict: string; stops: number; driveMinutes: number; ends: string }) => (n.ends ? `${n.verdict}, ${n.stops} stops, ${spell(n.driveMinutes)} travelling, ends ${at(n.ends)}` : "empty");
   return [
     `Offered with a Do it button: ${next.lines.join("; ")}.`,
     ...next.refused.map((r) => `Left out: ${r}`),
-    ...effects.map((e) => `Day ${e.dayNumber}, ${dayName(e.date)}: was ${tell(e.before)}. Becomes ${tell(e.after)}.${e.brings.length ? ` New problems: ${e.brings.join(" ")}` : ""}${e.solves.length ? ` Solves: ${e.solves.join(" ")}` : ""}`),
+    ...effects.map((e) => `Day ${e.dayNumber}, ${dayName(e.date)}: was ${tell(e.before)}. Becomes ${tell(e.after)}: ${(e.plan ?? []).map((s) => `${at(s.time)} ${s.name}`).join(", ")}.${e.brings.length ? ` New problems: ${e.brings.join(" ")}` : ""}${e.solves.length ? ` Solves: ${e.solves.join(" ")}` : ""}`),
   ].join("\n");
 }
 

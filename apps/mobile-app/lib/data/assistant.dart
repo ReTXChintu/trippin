@@ -42,11 +42,15 @@ class OfferEffect {
         before = OfferDay.fromJson((j['before'] as Map? ?? const {}).cast<String, dynamic>()),
         after = OfferDay.fromJson((j['after'] as Map? ?? const {}).cast<String, dynamic>()),
         brings = _texts(j['brings']),
-        solves = _texts(j['solves']);
+        solves = _texts(j['solves']),
+        plan = [for (final s in _maps(j['plan'])) (time: _text(s['time']) ?? '', name: _text(s['name']) ?? '')];
   final int dayNumber;
   final String date;
   final OfferDay before, after;
   final List<String> brings, solves;
+
+  /// The day as it will be, in order. Empty in offers from older servers.
+  final List<({String time, String name})> plan;
 }
 
 /// Something the assistant offers to do. Nothing happens until it is told to.

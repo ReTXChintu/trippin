@@ -39,6 +39,7 @@ const PlaceSchema = new Schema(
     isMustVisit: Boolean,
     source: String,
     formattedAddress: String,
+    access: { type: new Schema({ by: String, how: String }, { _id: false }), default: undefined },
     weekdayDescriptions: [String],
     // Mixed rather than nested schemas: these mirror Google payloads verbatim and are only ever
     // read back whole, never queried.

@@ -110,6 +110,23 @@ class _Effect extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(done || a.verdict == b.verdict || a.ends.isEmpty ? b.verdict : '${a.verdict}, then ${b.verdict.toLowerCase()}', style: context.strong),
           for (final f in facts) Text(f, semanticsLabel: f.replaceAll('→', 'becomes'), style: context.sub.copyWith(fontSize: 13)),
+          if (e.plan.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Table(
+                columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+                children: [
+                  for (final s in e.plan)
+                    TableRow(children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 10, bottom: 2),
+                        child: Text(minutesOf(s.time) == null ? '' : clock(minutesOf(s.time)!), textAlign: TextAlign.right, style: context.sub.copyWith(fontSize: 13)),
+                      ),
+                      Text(s.name, style: context.strong.copyWith(fontSize: 13)),
+                    ]),
+                ],
+              ),
+            ),
           for (final s in e.solves.take(2)) line('Fixes: $s', c.good),
           for (final s in e.brings.take(2)) line('Watch out: $s', c.warn),
         ]),

@@ -6,15 +6,17 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
+import type { ItineraryStop } from "@/modules/itinerary/types";
 import { saveGoa } from "@/test/goa";
 
 type Call = { name: string; arguments: Record<string, unknown> };
-type Body = { messages: { role: string; content: string }[]; tools: { name: string }[]; own?: unknown; tier?: string };
+type Body = { messages: { role: string; content: string }[]; tools: { name: string }[]; own?: unknown; tier?: string; json?: unknown };
 type Turn = Call[] | string | ((body: Body) => Call[] | string) | { status: number; code: string };
 
 let mongo: MongoMemoryServer;
 let panel: http.Server;
 let turns: Turn[] = [];
+const reached: string[] = [];
 let heard: { body: Body; user?: string }[] = [];
 let assistant: typeof import("./assistant.service");
 let plan: typeof import("@/modules/itinerary/services/itinerary.service");
@@ -32,6 +34,13 @@ before(async () => {
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
       const body = JSON.parse(raw) as Body;
+      // How places are reached is its own question, asked beside the talk.
+      if (body.json) {
+        const places = body.messages.at(-1)!.content.split("\n").map((l, i) => ({ n: i + 1, ...(/Butterfly/.test(l) ? { by: "boat", how: "Boat from Palolem or Agonda" } : { by: "road", how: "" }) }));
+        reached.push(body.messages.at(-1)!.content);
+        res.setHeader("content-type", "application/json");
+        return res.end(JSON.stringify({ text: "", json: { places }, toolCalls: [], finish: "stop", provider: "x", model: "y", usage: { input: 1, output: 1 } }));
+      }
       heard.push({ body, user: req.headers["x-connect-user"] as string });
       let turn = turns.shift() ?? "…";
       if (typeof turn === "function") turn = turn(body);
@@ -133,6 +142,67 @@ describe("Ask Trippin", () => {
     assert.deepEqual(await dayWith("agonda"), []);
     const chat = await assistant.getChat(me, tripId);
     assert.ok(chat.success && chat.data.messages.find((x) => x.id === m.id)?.offer?.state === "open");
+  });
+
+  it("fills an empty day with meals and real times, and saves exactly what it showed", async () => {
+    const own = await saveGoa(me, { dailyStartTime: "09:00", dailyEndTime: "23:30" });
+    const put = (b: Body, name: string) => refOf(b.messages.at(-1)!.content, name);
+    turns = [
+      [{ name: "list_places", arguments: {} }],
+      (b) => [{ name: "suggest_changes", arguments: { title: "Two days", changes: [{ do: "put", place: put(b, "Agonda Beach"), day: 1 }, { do: "start", day: 1, time: "16:00" }, { do: "put", place: put(b, "Cabo de Rama Fort"), day: 2 }] } }],
+      say("Like this."),
+    ];
+    const m = await ask("Plan the first two days", { tripId: own });
+    assert.deepEqual(m.offer!.lines.slice(-2), ["Dinner on Day 1, Sat 23", "Breakfast, lunch and dinner on Day 2, Sun 24"]);
+    assert.ok(!("days" in m.offer!) && !("basis" in m.offer!), "the saved days stay on the server");
+    assert.match(lastTold(2), /Agonda Beach, .*Dinner/);
+
+    const done = await assistant.answerOffer(me, { tripId: own, messageId: m.id, action: "do" });
+    assert.ok(done.success, done.success ? "" : done.error);
+    for (const e of m.offer!.effects) {
+      const saved: ItineraryStop[] = done.data.itinerary!.days.find((d) => d.dayNumber === e.dayNumber)!.stops;
+      assert.deepEqual(saved.map((s) => s.arrivalTime), e.plan!.map((p) => p.time), `day ${e.dayNumber}`);
+      assert.ok(saved.length > 1);
+    }
+    const again = await plan.getItineraryForTrip(me, own);
+    assert.ok(again.success && again.data!.itinerary!.days.every((d) => d.stops.every((s) => Object.values(s).every((v) => v !== null))), "no nulls come back from the chat");
+
+    turns = [[{ name: "suggest_changes", arguments: { title: "Meals", changes: [{ do: "meals", day: 2 }] } }], say("It has them.")];
+    await ask("Add meals to day 2", { tripId: own });
+    assert.match(lastTold(heard.length - 1), /has no room for more meals, or has them already/);
+  });
+
+  it("leaves meals out when asked to", async () => {
+    const own = await saveGoa(me);
+    turns = [[{ name: "list_places", arguments: { name: "Agonda" } }], (b) => [{ name: "suggest_changes", arguments: { title: "Agonda", meals: false, changes: [{ do: "put", place: refOf(b.messages.at(-1)!.content, "Agonda Beach"), day: 2 }] } }], say("Done.")];
+    const m = await ask("Only Agonda, no meals", { tripId: own });
+    assert.deepEqual(m.offer!.lines, ["Add Agonda Beach to Day 2, Sun 24"]);
+    const done = await assistant.answerOffer(me, { tripId: own, messageId: m.id, action: "do" });
+    assert.ok(done.success && !done.data.itinerary!.days[1].stops.some((s) => s.stopType === "meal"));
+  });
+
+  it("says when no road goes somewhere, and doesn't keep it for sunset", async () => {
+    const { PlaceCacheRepository } = await import("@/repositories/place-cache.repository");
+    const agonda = (await PlaceCacheRepository.findByGoogleId("agonda"))!;
+    await PlaceCacheRepository.upsert("butterfly", { ...agonda, googlePlaceId: "butterfly", name: "Butterfly Beach", access: undefined });
+    const own = await saveGoa(me);
+    const { Trip } = await import("@/models/Trip");
+    await Trip.updateOne({ _id: own }, { $push: { "legs.0.selectedPlaceIds": "butterfly" } });
+    const offer = async (time: string) => {
+      turns = [
+        [{ name: "list_places", arguments: { name: "Butterfly" } }],
+        (b) => [{ name: "suggest_changes", arguments: { title: "Butterfly", changes: [{ do: "start", day: 2, time }, { do: "put", place: refOf(b.messages.at(-1)!.content, "Butterfly Beach"), day: 2 }] } }],
+        say("By boat."),
+      ];
+      return (await ask("Butterfly Beach on day 2", { tripId: own })).offer!.effects[0];
+    };
+    const late = await offer("16:00");
+    assert.match(late.brings.join(), /No road goes here, and you'd only leave at .* with sunset at .*Boat from Palolem or Agonda\./);
+    const early = await offer("09:00");
+    assert.deepEqual(early.brings, ["Butterfly Beach: No road goes here. Boat from Palolem or Agonda."]);
+    assert.ok(early.plan!.find((p) => p.name === "Butterfly Beach")!.time < "12:00", "not held for the sunset");
+    assert.match(system(), /Butterfly Beach \([^)]*NO ROAD: Boat from Palolem or Agonda/);
+    assert.equal(reached.join("\n").match(/Butterfly/g)!.length, 1, "asked once, then remembered");
   });
 
   it("several changes are one undo", async () => {

@@ -96,6 +96,11 @@ Json _offer({String state = 'open'}) => {
           'before': {'verdict': 'Too much', 'stops': 7, 'driveMinutes': 95, 'ends': '23:30'},
           'after': {'verdict': 'Comfortable', 'stops': 6, 'driveMinutes': 70, 'ends': '22:00'},
           'solves': ['The day ends too late'], 'brings': ['Dinner is at 9 pm'],
+          'plan': [
+            {'time': '09:05', 'name': 'Breakfast, Zest Patnem'},
+            {'time': '09:50', 'name': 'Butterfly Beach'},
+            {'time': '19:00', 'name': 'Dinner, Little World Vegetarian Restaurant and Cafe'},
+          ],
         },
       ],
     };

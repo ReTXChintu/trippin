@@ -37,6 +37,7 @@ export function toPlainPlace(place: Place): Place {
     isMustVisit: place.isMustVisit,
     source: place.source,
     formattedAddress: place.formattedAddress,
+    access: place.access?.by ? { by: place.access.by, ...(place.access.how ? { how: place.access.how } : {}) } : undefined,
   };
 }
 

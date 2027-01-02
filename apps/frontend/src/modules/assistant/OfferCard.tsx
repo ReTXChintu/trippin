@@ -97,6 +97,20 @@ function Effect({ e, done }: { e: DayEffect; done: boolean }) {
             ))}
           </Text>
         )}
+        {e.plan && e.plan.length > 0 && (
+          <Grid as="ol" aria-label={`${weekday(e.date)}, hour by hour`} templateColumns="auto 1fr" columnGap="10px" rowGap="2px" my="5px" p={0} listStyleType="none">
+            {e.plan.map((s, i) => (
+              <Box as="li" key={`${s.time}${s.name}${i}`} display="contents">
+                <Text as="span" color="tx2" whiteSpace="nowrap" textAlign="right">
+                  {clockOf(s.time)}
+                </Text>
+                <Text as="span" fontWeight={600} overflowWrap="anywhere">
+                  {s.name}
+                </Text>
+              </Box>
+            ))}
+          </Grid>
+        )}
         {e.solves.slice(0, 2).map((s) => (
           <Text key={s} color="good" fontWeight={600}>
             Fixes: {s}
