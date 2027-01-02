@@ -284,6 +284,16 @@ export class GooglePlacesProvider implements PlacesProvider {
     return detail;
   }
 
+  /** The place's photo names alone: a request Google doesn't charge for, so it isn't counted. */
+  async getPlacePhotoNames(placeId: string): Promise<string[]> {
+    const response = await fetch(`${PLACES_API_BASE}/${toPlaceIdPath(placeId)}`, {
+      headers: { "X-Goog-Api-Key": this.apiKey, "X-Goog-FieldMask": "photos" },
+    });
+    if (!response.ok) throw new Error(`Google Places API error: ${response.status} ${await response.text()}`);
+    const { photos } = (await response.json()) as { photos?: { name?: string }[] };
+    return (photos ?? []).flatMap((p) => p.name ?? []).slice(0, MAX_PLACE_PHOTOS);
+  }
+
   async getPlacePhotoMediaUrl(photoName: string, maxHeightPx = 400): Promise<string> {
     // photoName is a resource path like "places/ChIJ.../photos/AtBo..." — do not encode slashes
     const url = `${PLACES_API_BASE}/${photoName}/media?maxHeightPx=${maxHeightPx}&skipHttpRedirect=true`;

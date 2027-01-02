@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/trip-api-keys.service";
 import { getAIProvider } from "@/lib/ai";
 import { PlacesService } from "@/modules/places/services/places.service";
+import { withPhotos } from "@/modules/places/services/place-photos.service";
 import { mapSearchResultToPlace } from "@/modules/places/utils/google-places.mapper";
 import { matchAiSuggestionsToPlaces } from "@/modules/places/utils/place-name-match.utils";
 import { TripRepository } from "@/repositories/trip.repository";
@@ -494,7 +495,7 @@ export async function getTripDiscoveryPool(
   if (!trip) return { success: false, error: "Trip not found" };
 
   const poolIds = getAggregatedDiscoveryPoolIds(trip);
-  const places = await PlacesService.getCachedPlaces(poolIds);
+  const places = await withPhotos(await PlacesService.getCachedPlaces(poolIds), (await getOwnerApiKeysForTripDto(trip)).googleMaps);
   return { success: true, data: { places } };
 }
 
@@ -505,9 +506,10 @@ export async function getTripEatShopPool(
   const trip = await TripRepository.findByIdForUser(tripId, userId);
   if (!trip) return { success: false, error: "Trip not found" };
 
+  const { googleMaps } = await getOwnerApiKeysForTripDto(trip);
   const [foodPlaces, marketPlaces] = await Promise.all([
-    PlacesService.getCachedPlaces(getAggregatedFoodPoolIds(trip)),
-    PlacesService.getCachedPlaces(getAggregatedMarketPoolIds(trip)),
+    PlacesService.getCachedPlaces(getAggregatedFoodPoolIds(trip)).then((p) => withPhotos(p, googleMaps)),
+    PlacesService.getCachedPlaces(getAggregatedMarketPoolIds(trip)).then((p) => withPhotos(p, googleMaps)),
   ]);
   const localFood = getAggregatedLocalFood(trip);
 
@@ -525,7 +527,7 @@ export async function getTripSelectedPlaces(
   const leg = findLeg(trip, legId);
   if (!leg) return { success: false, error: "Trip leg not found" };
 
-  const places = await PlacesService.getCachedPlaces(leg.selectedPlaceIds);
+  const places = await withPhotos(await PlacesService.getCachedPlaces(leg.selectedPlaceIds), (await getOwnerApiKeysForTripDto(trip)).googleMaps);
   return { success: true, data: { places } };
 }
 

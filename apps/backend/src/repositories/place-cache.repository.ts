@@ -126,6 +126,19 @@ export class PlaceCacheRepository {
     return hydratePlaceDetailPhotos(plain);
   }
 
+  static async photoNames(googlePlaceId: string): Promise<string[]> {
+    await connectDB();
+    const doc = await PlaceCache.findOne({ googlePlaceId }, { "place.photoName": 1, "place.photoNames": 1 }).lean();
+    const place = doc?.place as PlaceDetail | undefined;
+    return place?.photoNames?.length ? place.photoNames : place?.photoName ? [place.photoName] : [];
+  }
+
+  /** Only the photos: how old the rest of the place is doesn't change. */
+  static async setPhotoNames(googlePlaceId: string, photoNames: string[]): Promise<void> {
+    await connectDB();
+    await PlaceCache.updateOne({ googlePlaceId }, { $set: { "place.photoName": photoNames[0], "place.photoNames": photoNames } });
+  }
+
   static async upsertMany(places: Place[]): Promise<Place[]> {
     const results: Place[] = [];
     for (const place of places) {
