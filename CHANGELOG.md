@@ -1,5 +1,20 @@
 # Changelog
 
+# [0.5.0](https://github-personal/ReTXChintu/trippin/compare/v0.4.0...v0.5.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* **backend:** show places' Google photos again ([403e24c](https://github-personal/ReTXChintu/trippin/commit/403e24c2689f332e83b6c5af109824f398610a72))
+* **mobile:** open the app even when saved sign-in data can't be read or the server is slow ([7518b19](https://github-personal/ReTXChintu/trippin/commit/7518b19a5ed4c531f4c083b3590c1b4049e17816))
+* **web:** give the app download its own icon ([37dd7be](https://github-personal/ReTXChintu/trippin/commit/37dd7be015b61b8ca864d3ab780194c6f139894e))
+
+
+### Features
+
+* **mobile:** hold a place and drop it on a day, and Ask Trippin on the phone ([695c5f8](https://github-personal/ReTXChintu/trippin/commit/695c5f8cb311ad6db12e642c60f7e55a0f8d785a))
+* the whole trip around one map on a laptop, and Ask Trippin, an assistant that knows the trip and the screen ([d151dba](https://github-personal/ReTXChintu/trippin/commit/d151dbaeb91b8f768a40e9778ac70a406dc0eb3b))
+
 # [0.4.0](https://github-personal/ReTXChintu/trippin/compare/v0.3.1...v0.4.0) (2027-01-01)
 
 
