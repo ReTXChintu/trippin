@@ -53,8 +53,14 @@ class SessionNotifier extends StateNotifier<Session> {
 
   Future<void> _restore() async {
     final store = ref.read(storeProvider);
-    final token = await ref.read(tokensProvider).read();
-    final user = await store.cachedUser();
+    String? token;
+    Json? user;
+    try {
+      token = await ref.read(tokensProvider).read();
+      user = await store.cachedUser().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Whatever the phone can't give back, the app still opens: at sign-in.
+    }
     // Signed in as far as the phone knows — open straight away, even with no signal.
     state = Session(user: token != null ? user : null, loading: false);
     if (token == null || user == null) return;

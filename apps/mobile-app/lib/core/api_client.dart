@@ -12,12 +12,23 @@ class TokenStorage {
   static const _idTokenKey = 'id_token';
 
   /// Trippin's own token, sent with every API request.
-  Future<String?> read() => _storage.read(key: _key);
+  Future<String?> read() => _read(_key);
   Future<void> write(String token) => _storage.write(key: _key, value: token);
 
   /// The identity server's ID token from the last sign-in — only used to end that session on sign-out.
-  Future<String?> readIdToken() => _storage.read(key: _idTokenKey);
+  Future<String?> readIdToken() => _read(_idTokenKey);
   Future<void> writeIdToken(String token) => _storage.write(key: _idTokenKey, value: token);
+
+  /// Null too when the phone can't open what it kept, or doesn't answer: Android can bring the
+  /// encrypted file back from a backup without the key that opens it. That means signing in again,
+  /// never an app that doesn't open.
+  Future<String?> _read(String key) async {
+    try {
+      return await _storage.read(key: key).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> clear() async {
     await _storage.delete(key: _key);
