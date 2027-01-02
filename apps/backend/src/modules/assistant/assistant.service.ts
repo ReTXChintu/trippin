@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { connect, ConnectorError, type AiAnswer, type AiMessage } from "@/lib/connect";
 import { connectDB } from "@/lib/mongodb";
-import { getOwnerApiKeysForTrip, getUserApiKeys, resolveAiConfig } from "@/lib/services/trip-api-keys.service";
+import { getOwnerApiKeysForTrip } from "@/lib/services/trip-api-keys.service";
 import { AssistantChat, AssistantUse, type AssistantMessage, type AssistantOffer } from "@/models/AssistantChat";
 import { openTrip, said, tripsText, tripText, type OpenTrip } from "@/modules/assistant/brief";
 import { changePlan, planChanges } from "@/modules/assistant/changes";
@@ -26,6 +26,8 @@ const no = (error: string, status?: number) => ({ success: false as const, error
 export const ASKS_PER_DAY = 60;
 /** Rounds of looking things up before it has to answer. */
 const MAX_ROUNDS = 7;
+/** After this long it has to answer with what it knows: the phone app stops waiting at 90 seconds. */
+const WRAP_UP_MS = 45_000;
 const KEEP = 80;
 /** How much of the talk it remembers. */
 const REMEMBER = 12;
@@ -131,9 +133,8 @@ const READ_TRIP: Tool = {
 };
 
 /** What went wrong with the AI, said so a person knows what to do. */
-function aiTrouble(err: unknown, own: boolean): { error: string; status: number } {
+function aiTrouble(err: unknown): { error: string; status: number } {
   if (!(err instanceof ConnectorError)) return { error: "Ask Trippin couldn't answer just now. Try again in a moment.", status: 502 };
-  if (own && err.code === "providers_failed") return { error: "Your own AI key didn't work. Check it under Me, or take it out to use Trippin's.", status: 502 };
   if (["not_configured", "no_provider", "unauthorized", "forbidden"].includes(err.code)) return { error: "Ask Trippin isn't switched on yet.", status: 503 };
   if (err.code === "user_limit" || err.code === "limit") return { error: "That's all the questions for today. Ask again tomorrow.", status: 429 };
   return { error: "Ask Trippin couldn't answer just now. Try again in a moment.", status: 502 };
@@ -159,9 +160,6 @@ export async function ask(userId: string, raw: unknown): Promise<Result<Talk>> {
 
   const chat = await AssistantChat.findOne(MINE(userId, tripId)).lean();
   const trips: Trip[] = t ? [] : (await TripRepository.findByUser(userId)).slice(0, 40);
-  const config = resolveAiConfig(await getUserApiKeys(userId));
-  // Someone's own key, when they have one, is used instead of the shared AI.
-  const own = config ? { type: config.provider, apiKey: config.apiKey, model: config.model } : undefined;
 
   const messages: AiMessage[] = [
     {
@@ -186,9 +184,12 @@ export async function ask(userId: string, raw: unknown): Promise<Result<Talk>> {
   try {
     // The panel already tries its other providers; waiting on top of that only keeps the person waiting.
     const ai = connect({ tries: 1 }).ai;
+    // Planning a trip is hard, so it gets the stronger model. Always the panel's AI, never someone's own key.
+    const tier = t ? "smart" : "fast";
+    const started = Date.now();
     for (let round = 1; round <= MAX_ROUNDS && !answer; round++) {
-      const last = round === MAX_ROUNDS;
-      const got: AiAnswer = await ai.generate({ tier: "fast", messages, tools: last ? [REPLY] : all, temperature: 0.4, maxTokens: 3000, own }, { user: userId });
+      const last = round === MAX_ROUNDS || Date.now() - started > WRAP_UP_MS;
+      const got: AiAnswer = await ai.generate({ tier, messages, tools: last ? [REPLY] : all, temperature: 0.4, maxTokens: 3000 }, { user: userId });
       const reply = got.toolCalls.find((c) => c.name === REPLY.name);
       const work = got.toolCalls.filter((c) => c !== reply);
       // Answering in the same breath as looking something up: the answer can't know what it found.
@@ -221,7 +222,7 @@ export async function ask(userId: string, raw: unknown): Promise<Result<Talk>> {
   } catch (err) {
     await giveBack();
     console.error("The assistant couldn't answer:", err instanceof ConnectorError ? `${err.code} ${err.message}` : err);
-    const trouble = aiTrouble(err, Boolean(own));
+    const trouble = aiTrouble(err);
     return no(trouble.error, trouble.status);
   }
 

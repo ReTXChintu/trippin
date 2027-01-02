@@ -9,7 +9,7 @@ import mongoose from "mongoose";
 import { saveGoa } from "@/test/goa";
 
 type Call = { name: string; arguments: Record<string, unknown> };
-type Body = { messages: { role: string; content: string }[]; tools: { name: string }[]; own?: unknown };
+type Body = { messages: { role: string; content: string }[]; tools: { name: string }[]; own?: unknown; tier?: string };
 type Turn = Call[] | string | ((body: Body) => Call[] | string) | { status: number; code: string };
 
 let mongo: MongoMemoryServer;
@@ -204,6 +204,28 @@ describe("Ask Trippin", () => {
       const r = await assistant.ask(me, { tripId, text: "Hi" });
       assert.ok(!r.success && words.test(r.error), code);
     }
+  });
+
+  it("always uses the panel's AI, the stronger model inside a trip, and never someone's own key", async () => {
+    const { User } = await import("@/models/User");
+    process.env.ENCRYPTION_SECRET ??= "a test secret of at least 32 characters";
+    const { encryptApiKey } = await import("@/lib/crypto/api-key-crypto");
+    await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(me) }, { $set: { openaiApiKeyEncrypted: encryptApiKey("sk-their-own"), aiProvider: "openai" } }, { upsert: true });
+    turns = [say("In a trip."), say("Anywhere.")];
+    await ask("Is day 1 full?");
+    assert.ok((await assistant.ask(me, { text: "What is Bag?" })).success);
+    assert.deepEqual(heard.map((h) => h.body.tier), ["smart", "fast"]);
+    assert.ok(heard.every((h) => h.body.own === undefined));
+  });
+
+  it("wraps up when it has looked things up for long enough", async (t) => {
+    const clock = Date.now;
+    let ahead = 0;
+    t.mock.method(Date, "now", () => clock() + ahead);
+    turns = [() => ((ahead = 60_000), [{ name: "list_places", arguments: {} }]), say("Done.")];
+    assert.equal((await ask("Plan it all")).text, "Done.");
+    assert.ok(heard[0].body.tools.length > 1);
+    assert.deepEqual(heard[1].body.tools.map((x) => x.name), ["reply"]);
   });
 
   it("has a daily limit that failures don't use up", async () => {
