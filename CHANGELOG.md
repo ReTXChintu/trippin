@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3](https://github-personal/ReTXChintu/trippin/compare/v0.5.2...v0.5.3) (2027-01-02)
+
+
+### Features
+
+* **assistant:** plans that keep the favourites, count the boat and catch the sunset ([036e2da](https://github-personal/ReTXChintu/trippin/commit/036e2da94258e32ae132d1e414af773394f28ad6))
+
 ## [0.5.2](https://github-personal/ReTXChintu/trippin/compare/v0.5.1...v0.5.2) (2027-01-02)
 
 
