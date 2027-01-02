@@ -245,7 +245,7 @@ function PhoneCard() {
   if (!apk) return null;
   return (
     <Group title="Trippin on your phone" sub={`Works with no signal, and says when it’s time to leave. Android, version ${apk.version}`}>
-      <Btn as="a" href={apk.url} download="trippin.apk" variant="secondary" icon="down" w="full">
+      <Btn as="a" href={apk.url} download="trippin.apk" variant="secondary" icon="save" w="full">
         Download the app
       </Btn>
     </Group>

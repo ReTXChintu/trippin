@@ -48,7 +48,7 @@ export function LandingPage() {
         </Flex>
         <Box flex={1} />
         {apk && (
-          <Btn as="a" href={apk.url} download="trippin.apk" title={`Trippin for Android, version ${apk.version}`} variant="ghost" colorScheme="gray" icon="phone" display={{ base: "none", sm: "inline-flex" }}>
+          <Btn as="a" href={apk.url} download="trippin.apk" title={`Trippin for Android, version ${apk.version}`} variant="ghost" colorScheme="gray" icon="save" display={{ base: "none", sm: "inline-flex" }}>
             Get the app
           </Btn>
         )}

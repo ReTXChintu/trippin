@@ -44,7 +44,7 @@ export function LoginForm() {
       sub="Places, stays and days on one map, the same for everyone who’s coming."
       action={
         apk && (
-          <Btn as="a" href={apk.url} download="trippin.apk" variant="secondary" icon="phone" title={`Trippin for Android, version ${apk.version}`}>
+          <Btn as="a" href={apk.url} download="trippin.apk" variant="secondary" icon="save" title={`Trippin for Android, version ${apk.version}`}>
             Get the app
           </Btn>
         )
